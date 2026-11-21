@@ -1,0 +1,99 @@
+/*
+ * Tokens do RockPhys Atlas.
+ *
+ * Paleta mineral fria: fundo cinza-esverdeado (lâmina delgada), tinta grafite
+ * azulada e um único azul-petróleo para interação. As cores de dados vêm das
+ * litologias e nunca são usadas como cor de interface.
+ */
+:root {
+  /* Superfícies */
+  --bg-app: #ebefed;
+  --bg-surface: #ffffff;
+  --bg-sunken: #f5f7f6;
+  --bg-inverse: #17242b;
+  --bg-accent: #1d5d78;
+  --bg-accent-hover: #174d64;
+  --bg-accent-weak: #e2edf1;
+  --bg-selected: #eaf2f5;
+  --bg-hover: #f1f4f3;
+
+  /* Texto */
+  --text-primary: #17242b;
+  --text-secondary: #4a5a63;
+  --text-muted: #6f7e86;
+  --text-inverse: #ffffff;
+  --text-accent: #1d5d78;
+
+  /* Linhas */
+  --border-default: #d3dbdd;
+  --border-subtle: #e4e9ea;
+  --border-strong: #aeb9be;
+  --border-focus: #1d5d78;
+
+  /* Estado de validação */
+  --status-ok: #2e7a50;
+  --status-ok-weak: #e3f1e8;
+  --status-warn: #9a5f0c;
+  --status-warn-weak: #f8eed9;
+  --status-error: #b23a3a;
+  --status-error-weak: #f7e3e1;
+
+  /* Litologias (cores de dados) */
+  --litho-sandstone: #c89b2c;
+  --litho-shaly-sand: #7f8c3a;
+  --litho-siltstone: #9b6b43;
+  --litho-shale: #5b6c77;
+  --litho-unconsolidated: #d9b95a;
+  --litho-carbonate: #4a86b5;
+
+  /* Gráficos */
+  --plot-model: #33434c;
+  --plot-grid: #e3e8ea;
+  --plot-axis: #8d9aa1;
+
+  /* Espaçamento (base 4) */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  /* Raios: pequenos para controles, maiores só para camadas flutuantes */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Tipografia */
+  --font-ui: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
+  --font-source: 'Source Serif 4', Georgia, serif;
+  --font-id: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+
+  --text-display: 600 28px/34px var(--font-ui);
+  --text-title: 600 20px/26px var(--font-ui);
+  --text-heading: 600 15px/20px var(--font-ui);
+  --text-body: 400 14px/20px var(--font-ui);
+  --text-ui: 400 13px/18px var(--font-ui);
+  --text-ui-strong: 600 13px/18px var(--font-ui);
+  --text-caption: 400 12px/16px var(--font-ui);
+  --text-caption-strong: 600 12px/16px var(--font-ui);
+  --text-micro: 500 11px/14px var(--font-ui);
+  --text-data-large: 600 22px/26px var(--font-ui);
+  --text-quote: 400 15px/24px var(--font-source);
+  --text-source-title: 600 16px/22px var(--font-source);
+  --text-id: 400 12px/16px var(--font-id);
+
+  /* Elevação: só para camadas que flutuam sobre o conteúdo */
+  --shadow-float: 0 1px 2px rgb(23 36 43 / 0.08), 0 8px 24px rgb(23 36 43 / 0.12);
+  --shadow-dialog: 0 2px 4px rgb(23 36 43 / 0.1), 0 24px 48px rgb(23 36 43 / 0.2);
+
+  /* Layout do app */
+  --rail-width: 72px;
+  --topbar-height: 52px;
+  --filters-width: 280px;
+  --inspector-width: 384px;
+}
