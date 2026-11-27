@@ -11,6 +11,12 @@ dependencies = [
     "langchain-core>=0.3",
     # Chunking (backend/app/ingestion/chunk.py)
     "langchain-text-splitters>=0.3",
+    # Extração com LLM local via Ollama (backend/app/extraction): schema e
+    # validação da saída. O cliente HTTP usa só a biblioteca padrão.
+    "pydantic>=2.7",
+    # API HTTP (backend/app/api). A busca em si precisa do extra "retrieval".
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +31,8 @@ retrieval = [
 
 [dependency-groups]
 dev = [
+    # TestClient do FastAPI (backend/tests/test_api.py)
+    "httpx>=0.28.1",
     "pytest>=8",
 ]
 

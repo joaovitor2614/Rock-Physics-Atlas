@@ -81,27 +81,6 @@ export interface SourceDoc {
   values: number
 }
 
-export type ReviewReason = 'unit' | 'range' | 'sign' | 'origin' | 'footnote'
-
-export interface ReviewField {
-  key: string
-  label: string
-  extracted: string
-  unit: string
-  suggestion?: string
-}
-
-export interface ReviewItem {
-  id: string
-  reason: ReviewReason
-  title: string
-  summary: string
-  provenance: Provenance
-  fields: ReviewField[]
-  checks: ValidationCheck[]
-  demo: boolean
-}
-
 export interface Filters {
   lithologies: Lithology[]
   origins: Origin[]

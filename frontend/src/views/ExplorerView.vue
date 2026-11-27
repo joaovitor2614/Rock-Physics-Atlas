@@ -123,7 +123,7 @@ function sendReport() {
 </script>
 
 <template>
-  <ViewHeader title="Explorar" subtitle="Registros extraídos, com origem por valor">
+  <ViewHeader title="RockPhys Atlas" subtitle="Registros extraídos, com origem por valor">
     <form class="query" role="search" @submit.prevent="submitQuery">
       <label class="q-field">
         <AppIcon name="search" :size="16" />

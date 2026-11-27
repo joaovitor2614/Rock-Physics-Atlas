@@ -1,4 +1,4 @@
-import type { Fluid, Lithology, Method, Origin, ReviewReason, ValidationStatus } from './types'
+import type { Fluid, Lithology, Method, Origin, ValidationStatus } from './types'
 
 export const LITHOLOGIES: { key: Lithology; label: string; inScope: boolean }[] = [
   { key: 'sandstone', label: 'Arenito limpo', inScope: true },
@@ -32,14 +32,6 @@ export const METHOD_LABEL: Record<Method, string> = {
   log: 'Perfil de poço',
   core: 'Laboratório (plugue)',
   'model-calibration': 'Calibração de modelo',
-}
-
-export const REVIEW_REASON_LABEL: Record<ReviewReason, string> = {
-  unit: 'Unidade inconsistente',
-  range: 'Fora da faixa física',
-  sign: 'Sinal possivelmente perdido',
-  origin: 'Medido ou citado?',
-  footnote: 'Nota não resolvida',
 }
 
 /** Propriedades com símbolo, unidade e formatação (pt-BR, vírgula decimal). */

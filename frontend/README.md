@@ -8,21 +8,13 @@ npm run dev        # http://localhost:5173
 npm run build      # typecheck + build
 ```
 
-## Telas
+## Tela
 
-| Rota | Tela |
-|---|---|
-| `/` | Explorar: busca, filtros, crossplot (Vp × φ, Vs × Vp, ρ × φ), tabela e painel de origem |
-| `/fonte/:docId` | Fonte: tabelas detectadas, trecho do chunk com as células marcadas, valores extraídos |
-| `/revisao` | Fila de revisão dos valores sinalizados pela validação (atalhos A, C, R, J, K) |
-| `/corpus` | Documentos e estado de cada etapa do pipeline |
-| `/avaliacao` | Recall@k da busca, precisão e recall da extração, matriz medido × citado |
-| `/sistema` | Tokens e componentes |
+Uma página só: busca, filtros, crossplot (Vp × φ, Vs × Vp, ρ × φ), tabela e painel de origem de cada valor.
 
 ## Dados
 
-- Registros com `demo: false` e os quatro primeiros itens da revisão vêm de tabelas reais de `data/parsed`.
+- Registros com `demo: false` vêm de tabelas reais de `data/parsed`.
 - Registros com `demo: true` são sintéticos, pertencem ao documento `demo` e nunca são atribuídos a um artigo.
-- As métricas de avaliação são ilustrativas até o gold set existir.
 
 `src/api/client.ts` é o único ponto a trocar por chamadas ao FastAPI (`/api`, já com proxy no `vite.config.ts`).

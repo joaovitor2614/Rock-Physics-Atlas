@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
-import NavRail from '@/components/NavRail.vue'
 import ToastHost from '@/components/ToastHost.vue'
+import ExplorerView from '@/views/ExplorerView.vue'
 </script>
 
 <template>
   <div class="shell">
-    <NavRail />
     <main class="main">
-      <RouterView />
+      <ExplorerView />
     </main>
     <ToastHost />
   </div>

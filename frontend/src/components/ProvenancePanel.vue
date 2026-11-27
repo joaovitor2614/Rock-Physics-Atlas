@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
 import type { SampleRecord } from '@/api/types'
 import { docById } from '@/api/mock'
 import { FLUID_LABEL, METHOD_LABEL, PROPERTIES, fmt, fmtProp, lithologyLabel, type PropKey } from '@/api/vocab'
@@ -140,15 +139,7 @@ async function copy(text: string, what: string) {
     </div>
 
     <footer class="actions">
-      <RouterLink
-        v-if="!record.demo"
-        class="link-btn"
-        :to="{ name: 'source', params: { docId: record.provenance.docId }, query: { chunk: record.provenance.chunkId, record: record.id } }"
-      >
-        <AppIcon name="file" :size="16" />
-        Abrir no documento
-      </RouterLink>
-      <BaseButton icon="copy" :disabled="record.demo" @click="copy(citation, 'Citação')">Copiar citação</BaseButton>
+      <BaseButton variant="primary" icon="copy" :disabled="record.demo" @click="copy(citation, 'Citação')">Copiar citação</BaseButton>
       <BaseButton variant="ghost" icon="flag" label="Reportar erro de extração" @click="emit('report')" />
     </footer>
   </aside>
@@ -329,21 +320,5 @@ h2 {
   gap: var(--space-8);
   padding: var(--space-12) var(--space-16);
   border-top: 1px solid var(--border-subtle);
-}
-.link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  height: 32px;
-  padding: 0 var(--space-12);
-  border-radius: var(--radius-sm);
-  background: var(--bg-accent);
-  color: var(--text-inverse);
-  font: var(--text-ui-strong);
-  white-space: nowrap;
-}
-.link-btn:hover {
-  background: var(--bg-accent-hover);
-  text-decoration: none;
 }
 </style>

@@ -4,6 +4,20 @@ defineProps<{ title: string; subtitle?: string }>()
 
 <template>
   <header class="vh">
+    <!-- Marca: três camadas sedimentares com os padrões das litologias -->
+    <svg class="mark" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="#17242b" />
+      <rect x="6" y="7" width="20" height="5" rx="1" fill="#c89b2c" />
+      <circle cx="9" cy="9.5" r="0.9" fill="#fff" fill-opacity="0.8" />
+      <circle cx="13" cy="9.5" r="0.9" fill="#fff" fill-opacity="0.8" />
+      <circle cx="17" cy="9.5" r="0.9" fill="#fff" fill-opacity="0.8" />
+      <circle cx="21" cy="9.5" r="0.9" fill="#fff" fill-opacity="0.8" />
+      <rect x="6" y="13.5" width="20" height="5" rx="1" fill="#5b6c77" />
+      <path d="M8 16h5M15 16h5M22 16h2" stroke="#fff" stroke-opacity="0.75" stroke-width="1" />
+      <rect x="6" y="20" width="20" height="5" rx="1" fill="#7f8c3a" />
+      <circle cx="9" cy="22.5" r="0.9" fill="#fff" fill-opacity="0.8" />
+      <path d="M12 22.5h4M19 22.5h4" stroke="#fff" stroke-opacity="0.75" stroke-width="1" />
+    </svg>
     <div class="titles">
       <h1>{{ title }}</h1>
       <p v-if="subtitle">{{ subtitle }}</p>
@@ -26,6 +40,10 @@ defineProps<{ title: string; subtitle?: string }>()
   padding: var(--space-8) var(--space-20);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-default);
+}
+.mark {
+  flex: none;
+  margin-right: calc(-1 * var(--space-12));
 }
 .titles {
   flex: none;
