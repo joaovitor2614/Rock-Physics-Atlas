@@ -1,10 +1,10 @@
-"""Extrai valores dos chunks de tabela com um LLM local (Ollama).
+"""Extrai valores dos chunks de tabela com um LLM (local via Ollama, ou Anthropic).
 
 Entrada:  data/parsed/<doc>.jsonl          (gerado por scripts/ingest.py)
 Saída:    data/extracted/<modelo>/<doc>.jsonl   um Record por linha
 
 Uso:
-    uv run python scripts/extract.py [--doc PREFIXO] [--limit N] [--model NOME] [--all-chunks]
+    uv run python scripts/extract.py [--doc PREFIXO] [--limit N] [--provider local|anthropic] [--model NOME] [--all-chunks]
 
 A saída fica separada por modelo para comparar modelos contra o gold set.
 Só os chunks de tabela são processados por padrão; --all-chunks inclui a prosa.
@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 from langchain_core.documents import Document  # noqa: E402
 
 from app.extraction.extract import extract_chunk  # noqa: E402
-from app.extraction.llm import LLMError, OllamaClient  # noqa: E402
+from app.extraction.llm import PROVIDERS, LLMError, create_llm_client  # noqa: E402
 
 
 def load_chunks(path: Path) -> list[Document]:
@@ -37,11 +37,15 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--doc", help="processa só documentos cujo nome começa com este prefixo")
     ap.add_argument("--limit", type=int, help="máximo de chunks por documento")
-    ap.add_argument("--model", help="modelo do Ollama (padrão: RPA_LLM_MODEL ou qwen3:14b)")
+    ap.add_argument("--provider", choices=PROVIDERS, help="padrão: RPA_LLM_PROVIDER ou local")
+    ap.add_argument("--model", help="padrão: RPA_LLM_MODEL, ou qwen3:14b (local) / claude-sonnet-5-5 (anthropic)")
     ap.add_argument("--all-chunks", action="store_true", help="inclui chunks de prosa")
     args = ap.parse_args()
 
-    client = OllamaClient(model=args.model)
+    try:
+        client = create_llm_client(args.provider, args.model)
+    except LLMError as e:
+        sys.exit(str(e))
     out_dir = ROOT / "data" / "extracted" / re.sub(r"[^\w.-]", "_", client.model)
     out_dir.mkdir(parents=True, exist_ok=True)
     print(f"modelo {client.model} -> {out_dir.relative_to(ROOT)}")

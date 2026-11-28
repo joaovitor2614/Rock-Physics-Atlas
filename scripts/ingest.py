@@ -5,7 +5,9 @@ Saídas:
     data/embeddings/<doc>.npz    vetores bge-m3 (denso + esparso), mesma ordem
 
 Uso:
-    uv run python scripts/ingest.py [pasta_de_pdfs] [--no-embed] [--force-embed]
+    uv run python scripts/ingest.py [pasta_de_pdfs] [--data-dir PASTA] [--no-embed] [--force-embed]
+
+As saídas vão para data/ na raiz (ou RPA_DATA_DIR, ou --data-dir).
 
 Documentos cujo chunking não mudou desde a última execução não são re-embedados
 (a menos que --force-embed seja passado).
@@ -22,19 +24,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app.core.chunk import data_dir  # noqa: E402
 from app.ingestion.chunk import chunk_pages  # noqa: E402
 from app.ingestion.parse import parse_pdf  # noqa: E402
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", nargs="?", type=Path, default=ROOT / "source" / "articles")
+    ap.add_argument("--data-dir", type=Path, default=None, help="padrão: RPA_DATA_DIR ou data/")
     ap.add_argument("--no-embed", action="store_true", help="só parsing e chunking")
     ap.add_argument("--force-embed", action="store_true", help="re-embeda mesmo sem mudanças")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
-    parsed_dir = ROOT / "data" / "parsed"
-    emb_dir = ROOT / "data" / "embeddings"
+    out = args.data_dir or data_dir()
+    parsed_dir = out / "parsed"
+    emb_dir = out / "embeddings"
     parsed_dir.mkdir(parents=True, exist_ok=True)
 
     embedder = None  # carregado só se algum documento precisar ser embedado

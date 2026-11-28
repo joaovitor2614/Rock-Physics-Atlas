@@ -1,0 +1,13 @@
+# Contexto do build do backend (raiz do repositório). data/ entra por volume.
+.git
+.venv
+venv
+.pytest_cache
+**/__pycache__
+.env
+data
+source
+notebooks
+eval
+docs
+frontend

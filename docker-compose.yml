@@ -1,0 +1,57 @@
+# Sobe backend (FastAPI, CPU) e frontend (Vite dev server).
+#
+#   docker compose up --build                              # LLM local (Ollama do host)
+#   RPA_LLM_PROVIDER=anthropic docker compose up --build   # LLM da Anthropic
+#
+# Ou defina RPA_LLM_PROVIDER e ANTHROPIC_API_KEY no arquivo .env da raiz
+# (ver .env.example; o .env não vai para o git).
+#
+# Frontend: http://localhost:5173   API: http://localhost:8000/docs
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command:
+      - python
+      - backend/run.py
+      - --host=0.0.0.0
+      - --port=8000
+      - --llm-provider=${RPA_LLM_PROVIDER:-local}
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      RPA_LLM_MODEL: ${RPA_LLM_MODEL:-}
+      # Modo local: o Ollama roda na máquina, fora do container.
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "8000:8000"
+    volumes:
+      # data/ sincronizada entre a máquina e o container (chunks e embeddings).
+      - ./data:/app/data
+      - hf-cache:/cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      # No primeiro boot o bge-m3 é baixado (~2 GB).
+      start_period: 600s
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_PROXY: http://backend:8000
+      # Bind mounts do Windows/macOS não propagam eventos de arquivo.
+      VITE_USE_POLLING: "1"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+volumes:
+  hf-cache:

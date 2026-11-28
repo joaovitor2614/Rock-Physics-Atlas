@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.main import create_app
-from app.retrieval.search import ChunkIndex
+from app.core.chunk import ChunkManager
+from app.extraction.llm import LLMError
+from app.main import create_app
 
 # Vocabulário de brinquedo: token id -> palavra. O encoder falso dá a cada texto
 # um vetor denso com 1 nas palavras presentes e pesos esparsos 1.0 por palavra.
@@ -50,9 +51,17 @@ CHUNKS = {
 }
 
 
+class FakeLLM:
+    provider = "fake"
+    model = "fake-1"
+
+    def complete_json(self, system: str, user: str, schema: dict) -> str:
+        return "{}"
+
+
 @pytest.fixture
-def data_dirs(tmp_path: Path) -> tuple[Path, Path]:
-    parsed, emb = tmp_path / "parsed", tmp_path / "emb"
+def data_root(tmp_path: Path) -> Path:
+    parsed, emb = tmp_path / "parsed", tmp_path / "embeddings"
     parsed.mkdir()
     emb.mkdir()
     enc = FakeEncoder()
@@ -65,29 +74,32 @@ def data_dirs(tmp_path: Path) -> tuple[Path, Path]:
                 f.write(json.dumps({"text": text, "metadata": meta}) + "\n")
         arrays = enc.encode([t for t, _ in chunks])
         np.savez(emb / f"{doc}.npz", chunk_ids=np.asarray(ids), **arrays)
-    return parsed, emb
+    return tmp_path
 
 
 @pytest.fixture
-def client(data_dirs: tuple[Path, Path]) -> TestClient:
-    index = ChunkIndex.load(*data_dirs)
-    with TestClient(create_app(index=index, encoder=FakeEncoder())) as c:
+def client(data_root: Path) -> TestClient:
+    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder(), llm=FakeLLM())
+    with TestClient(app) as c:
         yield c
 
 
-def test_load_skips_docs_without_or_with_stale_embeddings(data_dirs: tuple[Path, Path]):
-    parsed, emb = data_dirs
+def test_load_skips_docs_without_or_with_stale_embeddings(data_root: Path):
+    parsed, emb = data_root / "parsed", data_root / "embeddings"
     (emb / "docB.npz").unlink()
     (parsed / "docC.jsonl").write_text(
         json.dumps({"text": "x", "metadata": {"doc_id": "docC", "chunk_id": "docC:p0"}}) + "\n"
     )
     np.savez(emb / "docC.npz", chunk_ids=np.asarray(["outro"]), **FakeEncoder().encode(["x"]))
-    assert ChunkIndex.load(parsed, emb).doc_ids == ["docA"]
+    assert ChunkManager.load(data_root).doc_ids == ["docA"]
 
 
 def test_health(client: TestClient):
     body = client.get("/api/health").json()
-    assert body == {"status": "ok", "chunks": 4, "documents": ["docA", "docB"]}
+    assert body == {
+        "status": "ok", "chunks": 4, "documents": ["docA", "docB"],
+        "llm_provider": "fake", "llm_model": "fake-1",
+    }
 
 
 def test_search_returns_best_chunk_with_provenance(client: TestClient):
@@ -115,3 +127,46 @@ def test_filters(client: TestClient):
 def test_rejects_blank_query(client: TestClient):
     assert client.post("/api/search", json={"query": "   "}).status_code == 422
     assert client.post("/api/search", json={"query": "x", "k": 0}).status_code == 422
+
+
+def test_data_dir_comes_from_env(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("RPA_DATA_DIR", str(data_root))
+    assert len(ChunkManager.load()) == 4
+
+
+# --- escolha do componente generativo no boot ----------------------------------
+
+def test_boot_fails_with_anthropic_provider_and_no_key(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("RPA_LLM_PROVIDER", "anthropic")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
+    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
+        with TestClient(app):
+            pass
+
+
+def test_boot_with_anthropic_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("RPA_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
+    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
+    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
+    with TestClient(app) as c:
+        body = c.get("/api/health").json()
+    assert (body["llm_provider"], body["llm_model"]) == ("anthropic", "claude-sonnet-5-5")
+
+
+def test_boot_defaults_to_local_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RPA_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
+    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
+    with TestClient(app) as c:
+        body = c.get("/api/health").json()
+    assert (body["llm_provider"], body["llm_model"]) == ("local", "qwen3:14b")
+
+
+def test_boot_fails_with_unknown_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("RPA_LLM_PROVIDER", "openai")
+    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
+    with pytest.raises(LLMError, match="inválido"):
+        with TestClient(app):
+            pass
