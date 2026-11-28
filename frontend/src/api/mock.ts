@@ -1,7 +1,7 @@
 /**
  * Dados de demonstração enquanto o backend não existe.
  *
- * - Documentos: metadados reais do corpus (source/articles), com contagens de
+ * - Documentos: metadados reais do corpus (data/raw_pdfs), com contagens de
  *   páginas e chunks tiradas de data/parsed/*.jsonl.
  * - Registros com `demo: false`: valores e trechos reais desses documentos.
  * - Registros com `demo: true`: amostras sintéticas, geradas a partir de

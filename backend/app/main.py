@@ -13,12 +13,14 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from app.api import register_routers
-from app.core.chunk import ChunkManager
+from app.core.chunk import ChunkManager, data_dir
 from app.extraction.llm import LLMClient, create_llm_client
+from app.ingestion.jobs import JobManager
 from app.retrieval.search import QueryEncoder
 
 log = logging.getLogger(__name__)
@@ -28,6 +30,7 @@ def create_app(
     chunks: ChunkManager | None = None,
     encoder: QueryEncoder | None = None,
     llm: LLMClient | None = None,
+    data_root: Path | None = None,
 ) -> FastAPI:
     """Dependências podem ser injetadas (testes); senão, são criadas no startup."""
 
@@ -38,7 +41,10 @@ def create_app(
         app.state.llm = llm if llm is not None else create_llm_client()
         log.info("LLM: %s (%s)", app.state.llm.provider, app.state.llm.model)
 
-        app.state.chunks = chunks if chunks is not None else ChunkManager.load()
+        # PDFs, chunks e embeddings (ver app.ingestion.pipeline).
+        app.state.data_dir = data_root or data_dir()
+        app.state.jobs = JobManager()
+        app.state.chunks = chunks if chunks is not None else ChunkManager.load(app.state.data_dir)
         log.info("chunks: %d de %d documentos", len(app.state.chunks), len(app.state.chunks.doc_ids))
 
         if encoder is not None:

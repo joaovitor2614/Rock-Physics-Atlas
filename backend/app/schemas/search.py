@@ -3,10 +3,18 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SearchRequest(BaseModel):
+    # Exemplo do Swagger (/docs) sem doc_ids e types: o exemplo gerado
+    # automaticamente vinha com doc_ids=["string"], que filtra todos os chunks.
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"query": "arenito saturado com salmoura, porosidade 25%", "k": 8, "mode": "hybrid"}]
+        }
+    )
+
     query: str = Field(min_length=1, description="Pergunta ou termos de busca")
     k: int = Field(8, ge=1, le=50, description="Quantos chunks devolver")
     mode: Literal["hybrid", "dense", "sparse"] = "hybrid"

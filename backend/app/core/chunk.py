@@ -1,6 +1,6 @@
 """Chunks ingeridos em memória: texto, metadados e embeddings.
 
-Lê o que scripts/ingest.py grava:
+Lê o que app.ingestion.pipeline grava (endpoints de /api/ingestion):
     <data>/parsed/<doc>.jsonl      texto + metadados de cada chunk
     <data>/embeddings/<doc>.npz    vetores densos e pesos lexicais, mesma ordem
 
@@ -78,7 +78,7 @@ class ChunkManager:
             with np.load(npz) as data:
                 ids = data["chunk_ids"].tolist()
                 if ids != [c["metadata"]["chunk_id"] for c in chunks]:
-                    log.warning("embeddings desatualizados para %s (rode scripts/ingest.py); documento ignorado", jsonl.name)
+                    log.warning("embeddings desatualizados para %s (rode POST /api/ingestion/embedding); documento ignorado", jsonl.name)
                     continue
                 indptr = data["sparse_indptr"]
                 offset = len(texts)

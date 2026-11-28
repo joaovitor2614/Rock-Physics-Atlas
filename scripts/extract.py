@@ -1,6 +1,6 @@
 """Extrai valores dos chunks de tabela com um LLM (local via Ollama, ou Anthropic).
 
-Entrada:  data/parsed/<doc>.jsonl          (gerado por scripts/ingest.py)
+Entrada:  data/parsed/<doc>.jsonl          (gerado por POST /api/ingestion)
 Saída:    data/extracted/<modelo>/<doc>.jsonl   um Record por linha
 
 Uso:

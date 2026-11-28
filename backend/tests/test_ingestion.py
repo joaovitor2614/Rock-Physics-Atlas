@@ -1,10 +1,9 @@
 """Testes da fase de ingestão: PDF -> páginas -> chunks -> embeddings.
 
 Cobrem o que test_embed.py não cobre: parse.py, chunk.py, a gravação e leitura
-dos embeddings e o pipeline de scripts/ingest.py. Nenhum teste carrega o bge-m3:
+dos embeddings e app.ingestion.pipeline. Nenhum teste carrega o bge-m3:
 o Embedder é substituído por um falso determinístico.
 """
-import importlib.util
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,7 +15,7 @@ from langchain_core.documents import Document
 
 from app.core.chunk import ChunkManager
 from app.ingestion import chunk as chunk_mod
-from app.ingestion import embed
+from app.ingestion import embed, pipeline
 from app.ingestion.chunk import (
     TABLE_MAX_CHARS,
     _is_empty_table,
@@ -248,62 +247,67 @@ def test_embed_chunks_with_no_chunks_does_not_call_the_model(tmp_path: Path):
     assert loaded["chunk_ids"] == [] and loaded["dense"].shape == (0, 1024) and loaded["sparse"] == []
 
 
-# --- scripts/ingest.py: pipeline completo ------------------------------------------
-
-def _load_ingest_script():
-    spec = importlib.util.spec_from_file_location("ingest_script", ROOT / "scripts" / "ingest.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
+# --- app.ingestion.pipeline -------------------------------------------------------
 
 @pytest.fixture
-def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> list[FakeEmbedder]:
-    created: list[FakeEmbedder] = []
-
-    def factory() -> FakeEmbedder:
-        created.append(FakeEmbedder())
-        return created[-1]
-
-    monkeypatch.setattr(embed, "Embedder", factory)
-    return created
+def pdf_root(tmp_path: Path) -> Path:
+    raw = tmp_path / "raw_pdfs"
+    raw.mkdir()
+    _write_pdf(raw / "paper.pdf", ["1. Introduction", "3. Results Vp = 3.8 km/s"])
+    _write_pdf(raw / "other.pdf", ["Abstract\nWe measured porosity of carbonate samples."])
+    return tmp_path
 
 
-def test_ingest_pipeline_writes_chunks_and_embeddings(tmp_path: Path, fake_embedder: list[FakeEmbedder]):
-    src = tmp_path / "pdfs"
-    src.mkdir()
-    _write_pdf(src / "paper.pdf", ["1. Introduction", "3. Results Vp = 3.8 km/s"])
-    out = tmp_path / "data"
-    ingest = _load_ingest_script()
+def test_ingest_writes_chunks_and_embeddings(pdf_root: Path):
+    embedder = FakeEmbedder()
+    seen: list[str] = []
 
-    ingest.main([str(src), "--data-dir", str(out)])
+    reports = pipeline.ingest(embedder, pdf_root, on_document=lambda r: seen.append(r.doc_id))
 
-    lines = (out / "parsed" / "paper.jsonl").read_text(encoding="utf-8").splitlines()
-    records = [json.loads(line) for line in lines]
-    assert records and all({"text", "metadata"} <= r.keys() for r in records)
-    assert all(r["metadata"]["doc_id"] == "paper" for r in records)
-    assert len(fake_embedder) == 1
+    assert [r.doc_id for r in reports] == seen == ["other", "paper"]
+    paper = reports[1]
+    assert paper.pages == 2 and paper.embedding == "embedded" and paper.chunks > 0
+    records = pipeline.read_chunks(pdf_root / "parsed" / "paper.jsonl")
+    assert len(records) == paper.chunks
+    assert all(r.metadata["doc_id"] == "paper" for r in records)
     # O que foi gravado é exatamente o que a API carrega.
-    loaded = ChunkManager.load(out)
-    assert len(loaded) == len(records) and loaded.doc_ids == ["paper"]
+    loaded = ChunkManager.load(pdf_root)
+    assert loaded.doc_ids == ["other", "paper"]
 
-    # Segunda execução sem mudanças: usa o cache e nem carrega o modelo.
-    ingest.main([str(src), "--data-dir", str(out)])
-    assert len(fake_embedder) == 1
+    # Sem mudanças: usa o cache e não chama o modelo; force re-embeda.
+    calls = embedder.calls
+    assert {r.embedding for r in pipeline.ingest(embedder, pdf_root)} == {"cached"}
+    assert embedder.calls == calls
+    assert {r.embedding for r in pipeline.ingest(embedder, pdf_root, force=True)} == {"embedded"}
+    assert embedder.calls > calls
 
-    # --force-embed re-embeda mesmo sem mudanças.
-    ingest.main([str(src), "--data-dir", str(out), "--force-embed"])
-    assert len(fake_embedder) == 2
+
+def test_chunk_documents_only_parses(pdf_root: Path):
+    reports = pipeline.chunk_documents(pdf_root, doc_ids=["paper"])
+    assert [(r.doc_id, r.embedding) for r in reports] == [("paper", "skipped")]
+    assert (pdf_root / "parsed" / "paper.jsonl").exists()
+    assert not (pdf_root / "parsed" / "other.jsonl").exists()
+    assert not (pdf_root / "embeddings").exists()
 
 
-def test_ingest_no_embed_only_parses(tmp_path: Path, fake_embedder: list[FakeEmbedder]):
-    src = tmp_path / "pdfs"
-    src.mkdir()
-    _write_pdf(src / "paper.pdf", ["Abstract"])
-    out = tmp_path / "data"
+def test_embed_documents_reads_parsed_chunks(pdf_root: Path):
+    pipeline.chunk_documents(pdf_root)
+    reports = pipeline.embed_documents(FakeEmbedder(), pdf_root, doc_ids=["paper"])
+    assert [(r.doc_id, r.embedding, r.pages) for r in reports] == [("paper", "embedded", None)]
+    assert ChunkManager.load(pdf_root).doc_ids == ["paper"]
 
-    _load_ingest_script().main([str(src), "--data-dir", str(out), "--no-embed"])
 
-    assert (out / "parsed" / "paper.jsonl").exists()
-    assert not (out / "embeddings").exists()
-    assert fake_embedder == []
+def test_chunks_roundtrip_through_jsonl(tmp_path: Path):
+    chunks = [Document(page_content="Vp ≈ 3,8 km/s", metadata={"chunk_id": "d:p0", "type": "text"})]
+    path = tmp_path / "parsed" / "d.jsonl"
+    pipeline.write_chunks(chunks, path)
+    assert pipeline.read_chunks(path) == chunks
+
+
+def test_missing_documents_raise(tmp_path: Path, pdf_root: Path):
+    with pytest.raises(pipeline.DocumentNotFoundError, match="nenhum documento"):
+        pipeline.chunk_documents(tmp_path / "vazio")
+    with pytest.raises(pipeline.DocumentNotFoundError, match="nao-existe"):
+        pipeline.chunk_documents(pdf_root, doc_ids=["paper", "nao-existe"])
+    with pytest.raises(pipeline.DocumentNotFoundError):
+        pipeline.embed_documents(FakeEmbedder(), pdf_root)  # ainda sem parsed/

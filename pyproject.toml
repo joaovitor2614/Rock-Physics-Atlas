@@ -40,7 +40,7 @@ dev = [
 
 [tool.uv]
 # Projeto de aplicação, não uma biblioteca: o uv não tenta empacotá-lo.
-# Os scripts importam `app` via sys.path (ver scripts/ingest.py).
+# Os scripts importam `app` via sys.path (ver scripts/extract.py).
 package = false
 
 # No Windows/Linux o torch do PyPI é só CPU (Windows) ou não casa com o driver;
