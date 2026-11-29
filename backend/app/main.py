@@ -2,8 +2,8 @@
 
 Rodar (da raiz do repositório):
     uv sync --extra retrieval
-    uv run python backend/run.py --llm-provider local        # ou anthropic
-    # equivalente: RPA_LLM_PROVIDER=local uv run uvicorn app.main:app --app-dir backend
+    uv run python backend/run.py           # Ollama em OLLAMA_HOST (ver app.core.config)
+    # equivalente: uv run uvicorn app.main:app --app-dir backend
 
 Com Docker: ver docker-compose.yml na raiz.
 Documentação interativa: http://localhost:8000/docs
@@ -36,10 +36,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        # O LLM vem primeiro: configuração inválida (ex.: provedor anthropic sem
-        # ANTHROPIC_API_KEY) derruba o boot antes de carregar o bge-m3.
+        # Só cria o cliente: o Ollama é chamado na primeira pergunta, então o
+        # backend sobe mesmo com ele fora do ar (o erro vira 503 em /api/query).
         app.state.llm = llm if llm is not None else create_llm_client()
-        log.info("LLM: %s (%s)", app.state.llm.provider, app.state.llm.model)
+        log.info("LLM: %s", app.state.llm.model)
 
         # PDFs, chunks e embeddings (ver app.ingestion.pipeline).
         app.state.data_dir = data_root or data_dir()

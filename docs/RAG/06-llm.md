@@ -1,12 +1,13 @@
 # 6. Componente generativo (LLM)
 
-Código: `backend/app/extraction/llm.py`
-Testes: `backend/tests/test_llm.py`, `backend/tests/test_api.py` (testes de boot)
+Código: `backend/app/extraction/llm.py`, `backend/app/core/config.py`,
+`backend/app/core/exceptions/llm/exceptions.py`
+Testes: `backend/tests/test_llm.py`, `backend/tests/test_api.py` (teste de boot)
 
 ## O que faz
 
-Isola o LLM atrás de uma interface mínima, para que o resto do código não
-dependa do provedor:
+Isola o LLM atrás de uma interface mínima, para que quem chama não dependa de
+como ele é servido:
 
 ```python
 class LLMClient(Protocol):
@@ -15,98 +16,78 @@ class LLMClient(Protocol):
 ```
 
 `complete_json` devolve o texto da resposta, que deve ser um JSON válido para o
-JSON Schema recebido. A validação com Pydantic fica com quem chama (ver
-[07-extracao.md](07-extracao.md)). Hoje o único consumidor é a extração
-estruturada.
+JSON Schema recebido. A validação com Pydantic fica com quem chama:
 
-## Provedores
+- `app.generation.answer` usa o schema `GeneratedAnswer`, em `app/schemas/generation.py`;
+- `app.extraction.extract` usa o schema `ChunkExtraction`, em `app/schemas/record.py`.
 
-O provedor é escolhido **no boot**, por `create_llm_client(provider, model)`:
+Os testes injetam LLMs falsos que seguem o mesmo protocolo.
 
-| `RPA_LLM_PROVIDER` | Classe | Modelo padrão | Requisito |
-|---|---|---|---|
-| `local` (padrão) | `OllamaClient` | `qwen3:14b` | Ollama rodando (`ollama serve`) |
-| `anthropic` | `AnthropicClient` | `claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
+## Ollama
 
-- O nome do provedor é normalizado (sem espaços nas pontas e em minúsculas).
-  Um valor desconhecido gera `LLMError` com "inválido".
-- O modelo vem do argumento, ou de `RPA_LLM_MODEL`, ou do padrão do provedor.
-  Uma variável **vazia** conta como ausente, porque o docker-compose passa
-  `RPA_LLM_MODEL=""` quando ela não foi definida.
-- Cada cliente expõe `provider` e `model`, que o `GET /api/health` mostra.
-
-### Ollama (`OllamaClient`)
-
-Faz `POST {OLLAMA_HOST}/api/chat` com `urllib`, sem dependência extra:
-
-- `format`: o JSON Schema. O Ollama restringe a geração a esse schema;
-- `stream: false`;
-- `think: false`: modelos com raciocínio (como o Qwen3) ficam mais lentos e não
-  melhoram a cópia literal de células;
-- `options.temperature: 0`, para respostas reproduzíveis;
-- `options.num_ctx`.
-
-Padrões: host `http://localhost:11434` (no Docker,
-`http://host.docker.internal:11434`, o Ollama da máquina) e timeout de 600 s.
-
-### Anthropic (`AnthropicClient`)
-
-Usa o SDK oficial (`anthropic`) com *structured outputs*:
-
-- `client.beta.messages.create` com
-  `output_config={"format": {"type": "json_schema", "schema": anthropic.transform_schema(schema)}}`.
-  O `transform_schema` deixa o schema do Pydantic no formato estrito que a API
-  exige, por exemplo com `additionalProperties: false`;
-- `max_tokens=16000`;
-- `fallbacks="default"`, com o beta `server-side-fallback-2026-07-01`: se o
-  classificador de segurança recusar o pedido, a própria API refaz a requisição
-  em outro modelo. Falsos positivos são raros em texto científico, mas sem isso
-  o chunk simplesmente falharia;
-- `stop_reason` igual a `refusal` ou `max_tokens` vira `LLMError`;
-- o retorno é o primeiro bloco de texto da resposta.
-
-**Sem chave, o boot falha.** O `AnthropicClient` levanta `LLMError` na criação,
-e o lifespan do FastAPI cria o LLM *antes* de carregar o bge-m3. Assim, uma
-configuração inválida derruba o serviço logo no início, com uma mensagem clara.
-
-## Erros
-
-Todos herdam de `LLMError`:
-
-| Situação | Ollama | Anthropic |
-|---|---|---|
-| HTTP de erro | `LLMError("Ollama respondeu <código>: …")` | `LLMError("Anthropic respondeu <código>: …")` |
-| Chave inválida | — | `LLMError("ANTHROPIC_API_KEY inválida: …")` |
-| Sem conexão | `LLMConnectionError` (sugere `ollama serve`) | `LLMConnectionError` |
-| Timeout | `LLMTimeoutError` | `LLMTimeoutError` |
-
-> As subclasses `LLMConnectionError`, `LLMTimeoutError` e `LLMInvalidResponseError`
-> e a variável `RPA_LLM_NUM_CTX` (padrão 16384) estão no working tree, mas ainda
-> não commitadas. Fazem parte do trabalho em andamento do `POST /api/query`
-> (ver [PRD rag-query](../prd/prd-rag-query.md)). No commit `9cb0e12`, os erros
-> eram todos `LLMError`.
-
-## Como escolher na prática
+O único provedor é o **Ollama** (https://ollama.com). Ele roda **fora** do
+backend: na própria máquina ou, com Docker, no host. O backend não sobe nem
+gerencia o Ollama. Antes de usar:
 
 ```bash
-uv run python backend/run.py --llm-provider local            # Ollama
-uv run python backend/run.py --llm-provider anthropic        # exige ANTHROPIC_API_KEY
-RPA_LLM_PROVIDER=anthropic docker compose up --build         # Docker
+ollama serve            # sobe a API do Ollama em http://localhost:11434
+ollama pull qwen3:14b   # baixa o modelo uma vez (~9 GB)
 ```
 
-O script de extração também aceita `--provider` e `--model`. Detalhes de
-configuração em [09-operacao.md](09-operacao.md).
+`create_llm_client(model=None)` devolve um `OllamaClient` e **não abre
+conexão**. O backend sobe mesmo com o Ollama desligado, e o erro só aparece na
+primeira pergunta, como HTTP 503 em `/api/query`.
+
+`complete_json` faz `POST {OLLAMA_HOST}/api/chat` com `urllib`, sem dependência
+extra. O payload leva:
+
+| Campo | Valor | Por quê |
+|---|---|---|
+| `format` | o JSON Schema | o Ollama restringe a geração ao schema |
+| `stream` | `false` | resposta inteira de uma vez |
+| `think` | `false` | modelos com raciocínio (como o Qwen3) ficam mais lentos e não melhoram a cópia literal de valores |
+| `options.temperature` | `0` | respostas reproduzíveis |
+| `options.num_ctx` | `RPA_LLM_NUM_CTX` | cabe o contexto de `/api/query` |
+
+O timeout é de 600 s.
+
+## Configuração (`app/core/config.py`)
+
+Os padrões ficam em `Settings` (pydantic-settings), no `.env.example` e no
+`docker-compose.yml`. `llm.py` não guarda nenhum padrão.
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `OLLAMA_HOST` | `http://localhost:11434` | endereço do Ollama |
+| `RPA_LLM_MODEL` | `qwen3:14b` | modelo |
+| `RPA_LLM_NUM_CTX` | `16384` | janela de contexto, em tokens |
+
+- **Precedência:** variável de ambiente, depois o `.env` da raiz, depois o padrão.
+- **Variável vazia conta como ausente** (`env_ignore_empty`). O docker-compose
+  passa `VAR=""` quando a variável não foi definida.
+- **Cache:** `get_settings()` é lido uma vez por processo, com `lru_cache`. Os
+  testes limpam o cache e ignoram o `.env` local (`backend/tests/conftest.py`).
+- **Modelo por linha de comando:** `backend/run.py --llm-model` sobrescreve
+  `RPA_LLM_MODEL`.
+- **No Docker,** o compose define `OLLAMA_HOST` a partir de `DOCKER_OLLAMA_HOST`,
+  que tem como padrão `http://host.docker.internal:11434`, o Ollama do host. O
+  `OLLAMA_HOST` do `.env` aponta para `localhost`, que dentro do container é o
+  próprio container.
+
+## Erros (`app/core/exceptions/llm/exceptions.py`)
+
+| Exceção | Quando | HTTP em `/api/query` |
+|---|---|---|
+| `LLMConnectionError` | Ollama inalcançável (fora do ar, host errado) | 503 |
+| `LLMTimeoutError` | sem resposta em 600 s | 504 |
+| `LLMInvalidResponseError` | JSON inválido depois das novas tentativas (`app.generation.answer`) | 502 |
+| `LLMError` | base; ex.: o Ollama respondeu com erro HTTP (modelo não baixado) | 502 |
+
+As três primeiras herdam de `LLMError`.
 
 ## Limitações
 
-- **Só saída JSON.** Não há `complete_text` nem streaming. O PRD do `/api/query`
-  discute se isso basta para respostas em texto.
-- **O boot não testa o provedor.** Com `local`, o backend sobe mesmo com o
-  Ollama desligado; o erro só aparece na primeira chamada. Com `anthropic`, o boot
-  confere que existe uma chave, mas não que ela é válida.
-- **O Ollama não tem retry de rede**: uma falha de conexão ou um timeout vira erro
-  direto. O cliente da Anthropic usa as novas tentativas padrão do SDK, que o
-  código não configura. Além disso, a extração tenta mais uma vez quando o JSON
-  vem inválido.
-- **Não testado contra a API real.** Os testes do `AnthropicClient` usam um SDK
-  falso, que confere o payload enviado e o tratamento de `stop_reason`.
+- **Só saída JSON.** Não há `complete_text` nem streaming.
+- **Sem retry de rede.** Uma falha de conexão ou um timeout vira erro direto. A
+  única nova tentativa é a de quem chama, quando o JSON vem inválido.
+- **O boot não confere o Ollama** nem se o modelo foi baixado.

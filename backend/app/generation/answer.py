@@ -18,12 +18,14 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
-from app.extraction.llm import LLMClient, LLMInvalidResponseError
+from app.core.exceptions.llm.exceptions import LLMInvalidResponseError
+from app.extraction.llm import LLMClient
 from app.generation.context import Context
 from app.generation.verify import resolve_citations, unverified_numbers
 from app.retrieval.search import Hit
+from app.schemas.generation import GeneratedAnswer
 
 MAX_ATTEMPTS = 2
 
@@ -45,16 +47,6 @@ so plainly and set insufficient_context to true. Never guess.
 6. Answer in the same language as the question. Be concise.
 7. citations lists every excerpt number cited in the answer.
 """
-
-
-class GeneratedAnswer(BaseModel):
-    """O que o LLM devolve (JSON restrito a este schema)."""
-
-    answer: str = Field(description="Resposta com citações [n] após cada afirmação")
-    citations: list[int] = Field(description="Números dos trechos citados na resposta")
-    insufficient_context: bool = Field(
-        description="true se os trechos não respondem a pergunta, ou só parte dela"
-    )
 
 
 @dataclass

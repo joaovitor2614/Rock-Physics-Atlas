@@ -1,7 +1,7 @@
 # 9. Operação: boot, Docker, configuração e testes
 
 Código: `backend/app/main.py`, `backend/run.py`, `backend/app/api/__init__.py`,
-`backend/Dockerfile`, `docker-compose.yml`, `.env.example`
+`backend/app/core/config.py`, `backend/Dockerfile`, `docker-compose.yml`, `.env.example`
 
 ## Boot do backend (`create_app` e lifespan)
 
@@ -9,9 +9,10 @@ Código: `backend/app/main.py`, `backend/run.py`, `backend/app/api/__init__.py`,
 Cada dependência pode ser injetada, como fazem os testes. Se não for, ela é criada
 no startup, nesta ordem:
 
-1. **LLM:** `create_llm_client()`. Vem primeiro para que uma configuração
-   inválida (provedor desconhecido, ou `anthropic` sem chave) derrube o boot
-   *antes* de carregar o bge-m3, que é lento.
+1. **LLM:** `create_llm_client()` cria o cliente do Ollama com host e modelo
+   de [`app.core.config`](06-llm.md#configuração-appcoreconfigpy). Não há
+   conexão no boot: com o Ollama fora do ar, o backend sobe e `/api/query`
+   responde 503.
 2. **Pasta de dados:** `app.state.data_dir = data_root or data_dir()`.
 3. **Jobs:** `app.state.jobs = JobManager()`.
 4. **Índice:** `app.state.chunks = ChunkManager.load(data_dir)`.
@@ -21,8 +22,8 @@ no startup, nesta ordem:
 Nada pesado roda no import de `app.main`; tudo acontece no lifespan. Por isso
 os testes importam o módulo sem custo.
 
-`register_routers(app)` inclui os routers de `ROUTERS`: `health`, `search` e
-`ingestion`. Para criar um endpoint novo, crie o router em `app/routers/` e
+`register_routers(app)` inclui os routers de `ROUTERS`: `health`, `search`,
+`ingestion` e `query`. Para criar um endpoint novo, crie o router em `app/routers/` e
 acrescente-o a essa tupla.
 
 ### Endpoints atuais
@@ -39,23 +40,22 @@ A documentação interativa (Swagger) fica em `http://localhost:8000/docs`.
 
 ```json
 {"status": "ok", "chunks": 707, "documents": ["0GKQNBWLG8", "..."],
- "llm_provider": "local", "llm_model": "qwen3:14b"}
+ "llm_model": "qwen3:14b"}
 ```
 
 ## Rodar localmente
 
 ```bash
 uv sync --extra retrieval                                 # torch, FlagEmbedding, numpy
-uv run python backend/run.py --llm-provider local         # Ollama (padrão)
-uv run python backend/run.py --llm-provider anthropic     # exige ANTHROPIC_API_KEY
+cp .env.example .env                                      # host e modelo do Ollama
+uv run python backend/run.py                              # Ollama em OLLAMA_HOST
 ```
 
 Flags do `backend/run.py`:
 
 | Flag | Padrão | Efeito |
 |---|---|---|
-| `--llm-provider` | `RPA_LLM_PROVIDER` ou `local` | vira `RPA_LLM_PROVIDER` |
-| `--llm-model` | padrão do provedor | vira `RPA_LLM_MODEL` |
+| `--llm-model` | `RPA_LLM_MODEL` | sobrescreve `RPA_LLM_MODEL` |
 | `--host` | `127.0.0.1` | — |
 | `--port` | `8000` | — |
 | `--reload` | desligado | reload do uvicorn |
@@ -66,8 +66,8 @@ No Windows e no Linux, o `pyproject.toml` instala o torch da build **cu128**
 ## Docker
 
 ```bash
-docker compose up --build                                 # LLM local (Ollama da máquina)
-RPA_LLM_PROVIDER=anthropic docker compose up --build      # LLM da Anthropic
+ollama serve && ollama pull qwen3:14b     # no host, fora do Docker
+docker compose up --build
 ```
 
 Também dá para definir as variáveis em um `.env` na raiz: copie o
@@ -76,7 +76,7 @@ Também dá para definir as variáveis em um `.env` na raiz: copie o
 | Serviço | Porta | Detalhes |
 |---|---|---|
 | `backend` | 8000 | imagem `python:3.12-slim`, **só CPU**. O torch CUDA do `uv.lock` é trocado pela build CPU da mesma versão, e os pacotes `nvidia-*`, `cuda-*` e `triton` ficam de fora. |
-| `frontend` | 5173 | servidor de desenvolvimento do Vite (hot reload), com `./frontend` montado e o proxy `/api` apontando para `http://backend:8000` |
+| `frontend` | 5173 | servidor de desenvolvimento do Vite (hot reload), com `./frontend` montado e o proxy `/api` apontando para `http://backend:8000`. O container roda `npm install` a cada start (ver abaixo). |
 
 Volumes do backend:
 
@@ -85,20 +85,25 @@ Volumes do backend:
 - `hf-cache:/cache/huggingface`: pesos do bge-m3, baixados só no primeiro boot.
 
 O healthcheck consulta `/api/health` com `start_period` de 600 s, por causa do
-download do modelo no primeiro boot. No modo local, o Ollama roda **fora** do
-container e é acessado em `http://host.docker.internal:11434` (o compose mapeia
-`host.docker.internal` com `extra_hosts`).
+download do modelo no primeiro boot. O Ollama roda **fora** do container e é
+acessado em `DOCKER_OLLAMA_HOST`, com padrão `http://host.docker.internal:11434`
+(o compose mapeia `host.docker.internal` com `extra_hosts`).
+
+**`node_modules` do frontend.** O compose monta `./frontend` inteiro, sem
+volume separado para `node_modules`, e roda `npm install` a cada start do
+container. Assim o `node_modules` recebe os binários do Linux (rolldown etc.).
+Efeito colateral: o `node_modules` da máquina fica com binários Linux. Para
+voltar a rodar `npm run dev` fora do Docker, rode `npm install` de novo na máquina.
 
 ## Variáveis de ambiente
 
 | Variável | Padrão | Uso |
 |---|---|---|
-| `RPA_LLM_PROVIDER` | `local` | `local` ou `anthropic` ([06-llm.md](06-llm.md)) |
-| `RPA_LLM_MODEL` | `qwen3:14b` / `claude-sonnet-5-5` | modelo do LLM; vazia conta como ausente |
-| `ANTHROPIC_API_KEY` | — | obrigatória com `anthropic`; sem ela, o boot falha |
-| `OLLAMA_HOST` | `http://localhost:11434` (Docker: `http://host.docker.internal:11434`) | endereço do Ollama |
-| `RPA_LLM_NUM_CTX` | `16384` | janela de contexto do Ollama *(em andamento, não commitada)* |
-| `RPA_QUERY_CONTEXT_CHARS` | `16000` | orçamento de contexto do `/api/query` *(em andamento, não commitada)* |
+| `OLLAMA_HOST` | `http://localhost:11434` | endereço do Ollama para o backend fora do Docker ([06-llm.md](06-llm.md)) |
+| `DOCKER_OLLAMA_HOST` | `http://host.docker.internal:11434` | endereço do Ollama visto do container; o compose o passa como `OLLAMA_HOST` |
+| `RPA_LLM_MODEL` | `qwen3:14b` | modelo do Ollama; vazia conta como ausente |
+| `RPA_LLM_NUM_CTX` | `16384` | janela de contexto do Ollama |
+| `RPA_QUERY_CONTEXT_CHARS` | `16000` | orçamento de contexto do `/api/query`, em caracteres |
 | `RPA_DATA_DIR` | `data/` na raiz (Docker: `/app/data`) | pasta de dados ([04-indice.md](04-indice.md)) |
 | `HF_HOME` | cache padrão do Hugging Face (Docker: `/cache/huggingface`) | pesos do bge-m3 |
 | `VITE_API_PROXY` | `http://localhost:8000` (Docker: `http://backend:8000`) | destino do proxy `/api` do Vite |
@@ -114,8 +119,8 @@ Os testes rodam **sem Ollama, sem bge-m3 e sem rede**:
 
 - o encoder é substituído por falsos determinísticos: `FakeEncoder` (vocabulário
   de brinquedo) e `FakeEmbedder` (derivado do texto);
-- o LLM, por `FakeLLM`;
-- o SDK da Anthropic, por um objeto falso;
+- o LLM, por `FakeLLM` ou `ScriptedLLM`, e o `urlopen` do Ollama, por uma função falsa;
+- a configuração é isolada por teste: `conftest.py` ignora o `.env` local e limpa o cache de `get_settings`;
 - os PDFs são gerados com pymupdf dentro do teste;
 - os dados ficam em `tmp_path`.
 
@@ -125,9 +130,10 @@ Todos são injetados em `create_app`.
 |---|---|
 | `test_ingestion.py` | `parse.py`, todas as funções de `chunk.py`, gravação e leitura dos `.npz`, e `pipeline.py` |
 | `test_embed.py` | `embedding_text`, `fingerprint`, `is_up_to_date` |
-| `test_api.py` | `ChunkManager.load`, `/api/health`, `/api/search` (modos, filtros, 422) e boot com cada provedor |
+| `test_api.py` | `ChunkManager.load`, `/api/health`, `/api/search` (modos, filtros, 422) e boot sem conexão ao Ollama |
 | `test_ingestion_api.py` | endpoints de `/api/ingestion`: background, cache, 404, 409, 422, job com falha |
-| `test_llm.py` | `create_llm_client`, `AnthropicClient` (payload, chave, `stop_reason`) |
+| `test_llm.py` | `Settings` (padrões, env, `.env`, cache), payload do `OllamaClient` e erros de transporte |
+| `test_query.py` | `/api/query`, montagem do contexto, citações e números não verificados |
 | `test_extraction.py` | `locate`, `parse_value`, `extract_chunk` (proveniência e nova tentativa) |
 
-Estado verificado em 2026-11-29: **86 testes passando**.
+Estado verificado em 2026-11-29: **99 testes passando**.

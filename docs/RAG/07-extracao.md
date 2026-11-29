@@ -1,7 +1,7 @@
 # 7. Extração estruturada
 
 Código: `backend/app/extraction/extract.py`, `backend/app/extraction/locate.py`,
-`backend/app/schemas/record.py`, `scripts/extract.py`
+`backend/app/schemas/record.py`
 Testes: `backend/tests/test_extraction.py`
 
 ## O que faz
@@ -96,27 +96,18 @@ dúvida, o resultado é `ambiguous`, com a primeira ocorrência, para revisão h
 A conversão de unidade (por exemplo, km/s para m/s) **não** é feita; os valores
 ficam na unidade original.
 
-## Execução: `scripts/extract.py`
+## Execução
 
-```bash
-uv run python scripts/extract.py [--doc PREFIXO] [--limit N] \
-    [--provider local|anthropic] [--model NOME] [--all-chunks]
-```
-
-- **Entrada:** `data/parsed/*.jsonl`. Por padrão, só os chunks de **tabela**;
-  `--all-chunks` inclui a prosa.
-- **Saída:** `data/extracted/<modelo>/<doc>.jsonl`, um `Record` por linha. A
-  saída é separada por modelo para comparar modelos contra o gold set.
-- Um `LLMError` (provedor fora do ar, chave inválida) interrompe a execução.
-  Um JSON inválido depois das tentativas só pula o chunk e conta `erro_llm`.
-- Ao fim de cada documento, mostra a contagem de status.
+O ponto de entrada `scripts/extract.py`, que rodava a extração sobre todos os
+chunks de tabela e gravava `data/extracted/<modelo>/<doc>.jsonl`, foi removido.
+Os módulos `app/extraction/extract.py` e `locate.py` continuam no código, e o
+`locate` também é usado na conferência de números do `/api/query`
+(`app/generation/verify.py`). Hoje, `extract_chunk(chunk, client)` só é chamado
+pelos testes.
 
 ## Limitações
 
-- **Não está na API.** A extração roda só pelo script, sobre todos os chunks de
-  tabela, sem passar pela busca.
-- **O script ignora `RPA_DATA_DIR`.** Os caminhos `data/parsed` e `data/extracted`
-  são fixos na raiz do repositório, ao contrário da ingestão e do backend.
+- **Sem ponto de entrada.** A extração não está na API nem tem script.
 - **Sem validação física.** Um Vp de 38 km/s passa se estiver escrito no texto.
   A pasta `backend/app/validation/` está vazia.
 - **`origin` depende do LLM** e não é verificado pelo código.

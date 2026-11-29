@@ -28,6 +28,7 @@ from typing import Literal
 from langchain_core.documents import Document
 
 from app.core.chunk import data_dir
+from app.core.exceptions.ingestion.exceptions import DocumentNotFoundError
 from app.ingestion import embed
 from app.ingestion.chunk import chunk_pages
 from app.ingestion.parse import parse_pdf
@@ -36,10 +37,6 @@ from app.retrieval.search import QueryEncoder
 log = logging.getLogger(__name__)
 
 EmbeddingStatus = Literal["embedded", "cached", "skipped"]
-
-
-class DocumentNotFoundError(LookupError):
-    """Algum documento pedido não existe (ou não há nenhum para processar)."""
 
 
 @dataclass

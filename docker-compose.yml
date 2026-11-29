@@ -1,10 +1,10 @@
 # Sobe backend (FastAPI, CPU) e frontend (Vite dev server).
 #
-#   docker compose up --build                              # LLM local (Ollama do host)
-#   RPA_LLM_PROVIDER=anthropic docker compose up --build   # LLM da Anthropic
+#   docker compose up --build
 #
-# Ou defina RPA_LLM_PROVIDER e ANTHROPIC_API_KEY no arquivo .env da raiz
-# (ver .env.example; o .env não vai para o git).
+# O LLM roda no Ollama da máquina (fora do container): antes, rode
+# `ollama serve` e `ollama pull qwen3:14b` no host. Host, modelo e janela de
+# contexto vêm do .env da raiz (ver .env.example; o .env não vai para o git).
 #
 # Frontend: http://localhost:5173   API: http://localhost:8000/docs
 services:
@@ -12,21 +12,15 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command:
-      - python
-      - backend/run.py
-      - --host=0.0.0.0
-      - --port=8000
-      - --llm-provider=${RPA_LLM_PROVIDER:-local}
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      RPA_LLM_MODEL: ${RPA_LLM_MODEL:-}
+      RPA_LLM_MODEL: ${RPA_LLM_MODEL:-qwen3:14b}
       # Janela de contexto do Ollama e orçamento de contexto de /api/query
-      # (vazios = padrões 16384 tokens e 16000 caracteres).
+      # (vazios = padrões de app/core/config.py e app/generation/context.py).
       RPA_LLM_NUM_CTX: ${RPA_LLM_NUM_CTX:-}
       RPA_QUERY_CONTEXT_CHARS: ${RPA_QUERY_CONTEXT_CHARS:-}
-      # Modo local: o Ollama roda na máquina, fora do container.
-      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      # O Ollama roda na máquina, fora do container. Não usa o OLLAMA_HOST do
+      # .env (localhost): dentro do container, localhost é o próprio container.
+      OLLAMA_HOST: ${DOCKER_OLLAMA_HOST:-http://host.docker.internal:11434}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -45,6 +39,11 @@ services:
 
   frontend:
     build: ./frontend
+    # O código é montado do host. `npm install` roda a cada start para que o
+    # node_modules tenha os binários do Linux (rolldown etc.). Efeito colateral:
+    # o node_modules do host fica com binários Linux; para voltar a rodar
+    # `npm run dev` fora do Docker, rode `npm install` de novo na máquina.
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 5173"
     environment:
       VITE_API_PROXY: http://backend:8000
       # Bind mounts do Windows/macOS não propagam eventos de arquivo.
@@ -53,7 +52,6 @@ services:
       - "5173:5173"
     volumes:
       - ./frontend:/app
-      - /app/node_modules
     depends_on:
       - backend
 

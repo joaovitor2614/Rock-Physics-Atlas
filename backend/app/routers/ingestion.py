@@ -17,8 +17,9 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from starlette.datastructures import State
 
 from app.core.chunk import ChunkManager
+from app.core.exceptions.ingestion.exceptions import DocumentNotFoundError, IngestionBusyError
 from app.ingestion import pipeline
-from app.ingestion.jobs import IngestionBusyError, Job, JobKind
+from app.ingestion.jobs import Job, JobKind
 from app.schemas.ingestion import (
     ChunkingRequest,
     ChunkingResponse,
@@ -40,7 +41,7 @@ def _to_schema(job: Job) -> IngestionJob:
 def _check_docs(select: Callable[..., object], state: State, doc_ids: list[str] | None) -> None:
     try:
         select(pipeline.Paths.of(state.data_dir), doc_ids)
-    except pipeline.DocumentNotFoundError as e:
+    except DocumentNotFoundError as e:
         raise HTTPException(404, str(e)) from e
 
 
@@ -81,7 +82,7 @@ def run_chunking(req: ChunkingRequest, request: Request) -> ChunkingResponse:
             reports = pipeline.chunk_documents(state.data_dir, req.doc_ids)
     except IngestionBusyError as e:
         raise HTTPException(409, str(e)) from e
-    except pipeline.DocumentNotFoundError as e:
+    except DocumentNotFoundError as e:
         raise HTTPException(404, str(e)) from e
     return ChunkingResponse(
         documents=[DocumentReport.model_validate(r) for r in reports],

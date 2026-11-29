@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.chunk import ChunkManager
-from app.extraction.llm import LLMConnectionError, LLMTimeoutError
+from app.core.exceptions.llm.exceptions import LLMConnectionError, LLMTimeoutError
 from app.generation.context import build_context
 from app.generation.verify import numbers_in, resolve_citations, unverified_numbers
 from app.main import create_app
@@ -20,7 +20,6 @@ from test_api import FakeEncoder, data_root  # noqa: F401  (fixture)
 class ScriptedLLM:
     """Devolve as respostas na ordem; uma exceção na lista é levantada."""
 
-    provider = "fake"
     model = "fake-1"
 
     def __init__(self, *answers) -> None:
@@ -63,7 +62,7 @@ def test_query_answers_with_citations_mapped_to_chunks(data_root: Path):
         "page": 1, "section": "Results", "caption": None,
     }]
     assert body["hits"] == search_hits
-    assert (body["provider"], body["model"]) == ("fake", "fake-1")
+    assert body["model"] == "fake-1"
     assert body["unverified_numbers"] == [] and body["warnings"] == []
     assert set(body["timings"]) == {"search_ms", "generation_ms"}
 

@@ -12,10 +12,10 @@ dependencies = [
     # Chunking (backend/app/ingestion/chunk.py)
     "langchain-text-splitters>=0.3",
     # Componente generativo (backend/app/extraction/llm.py): schema e validação
-    # da saída. LLM local via Ollama usa só a biblioteca padrão; a Anthropic usa
-    # o SDK oficial.
+    # da saída. O Ollama é chamado só com a biblioteca padrão.
     "pydantic>=2.7",
-    "anthropic>=1.0",
+    # Configuração por variáveis de ambiente e .env (backend/app/core/config.py)
+    "pydantic-settings>=2.6",
     # API HTTP (backend/app/main.py). A busca em si precisa do extra "retrieval".
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",

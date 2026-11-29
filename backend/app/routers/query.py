@@ -6,7 +6,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from app.extraction.llm import LLMConnectionError, LLMError, LLMTimeoutError
+from app.core.exceptions.llm.exceptions import LLMConnectionError, LLMError, LLMTimeoutError
 from app.generation.answer import generate
 from app.generation.context import build_context
 from app.retrieval.search import search
@@ -76,7 +76,6 @@ async def query(req: QueryRequest, request: Request) -> QueryResponse:
         unverified_numbers=gen.unverified_numbers,
         warnings=gen.warnings,
         hits=[to_chunk_hit(r, h) for r, h in enumerate(context.hits, start=1)],
-        provider=state.llm.provider,
         model=state.llm.model,
         timings=Timings(search_ms=round((t1 - t0) * 1000, 1), generation_ms=round((t2 - t1) * 1000, 1)),
     )

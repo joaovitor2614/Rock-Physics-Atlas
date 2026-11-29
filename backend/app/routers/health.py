@@ -15,6 +15,5 @@ def health(request: Request) -> HealthResponse:
         status="ok",
         chunks=len(state.chunks),
         documents=state.chunks.doc_ids,
-        llm_provider=state.llm.provider,
         llm_model=state.llm.model,
     )

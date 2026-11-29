@@ -1,11 +1,10 @@
-"""Sobe o backend com a escolha do componente generativo como flag.
+"""Sobe o backend FastAPI.
 
-    python backend/run.py --llm-provider local       # Ollama na máquina (padrão)
-    python backend/run.py --llm-provider anthropic   # exige ANTHROPIC_API_KEY
+    python backend/run.py                       # modelo de RPA_LLM_MODEL
+    python backend/run.py --llm-model qwen3:8b  # outro modelo do Ollama
 
-A flag vira a variável RPA_LLM_PROVIDER, lida no startup do FastAPI; sem a flag
-vale a variável (ou "local"). Com provedor inválido, ou anthropic sem chave, o
-boot falha.
+O LLM é servido pelo Ollama em OLLAMA_HOST; host, modelo e janela de contexto
+vêm de variáveis de ambiente ou do .env da raiz (ver app.core.config).
 """
 from __future__ import annotations
 
@@ -17,19 +16,15 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND))
 
-from app.extraction.llm import PROVIDERS  # noqa: E402
-
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--llm-provider", choices=PROVIDERS, default=os.environ.get("RPA_LLM_PROVIDER") or "local")
-    ap.add_argument("--llm-model", help="padrão: qwen3:14b (local) ou claude-sonnet-5-5 (anthropic)")
+    ap.add_argument("--llm-model", help="sobrescreve RPA_LLM_MODEL (padrão: qwen3:14b)")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--reload", action="store_true")
     args = ap.parse_args()
 
-    os.environ["RPA_LLM_PROVIDER"] = args.llm_provider
     if args.llm_model:
         os.environ["RPA_LLM_MODEL"] = args.llm_model
 

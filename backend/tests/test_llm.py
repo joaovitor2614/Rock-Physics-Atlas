@@ -1,84 +1,93 @@
-"""Escolha do provedor de LLM e o cliente da Anthropic (sem rede: SDK falso)."""
-from types import SimpleNamespace
+"""Cliente do Ollama e sua configuração por ambiente (sem rede: urlopen falso)."""
+import io
+import json
+import urllib.error
+from pathlib import Path
 
 import pytest
 
-from app.extraction.llm import AnthropicClient, LLMError, OllamaClient, create_llm_client
+from app.core.config import Settings, get_settings
+from app.core.exceptions.llm.exceptions import LLMConnectionError, LLMError, LLMTimeoutError
+from app.extraction import llm as llm_mod
+from app.extraction.llm import OllamaClient, create_llm_client
 from app.schemas.record import ChunkExtraction
 
 
-class FakeMessages:
-    def __init__(self, response: SimpleNamespace) -> None:
-        self.response = response
-        self.kwargs: dict = {}
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
 
-    def create(self, **kwargs) -> SimpleNamespace:
-        self.kwargs = kwargs
-        return self.response
+    def __exit__(self, *exc):
+        return False
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, stop_reason: str = "end_turn", text: str = '{"values": []}'):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
-    client = AnthropicClient()
-    response = SimpleNamespace(
-        stop_reason=stop_reason,
-        stop_details=None,
-        content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=text)],
-    )
-    messages = FakeMessages(response)
-    client._client = SimpleNamespace(beta=SimpleNamespace(messages=messages))
-    return client, messages
+def test_defaults_when_env_is_missing_or_empty(monkeypatch: pytest.MonkeyPatch):
+    # O docker-compose passa VAR="" quando a variável não foi definida.
+    monkeypatch.setenv("RPA_LLM_MODEL", "")
+    monkeypatch.setenv("OLLAMA_HOST", "")
+    client = create_llm_client()
+    assert isinstance(client, OllamaClient)
+    assert (client.model, client.host, client.num_ctx) == ("qwen3:14b", "http://localhost:11434", 16384)
 
 
-def test_factory_picks_provider(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.delenv("RPA_LLM_PROVIDER", raising=False)
-    assert isinstance(create_llm_client(), OllamaClient)
-    assert isinstance(create_llm_client("anthropic"), AnthropicClient)
-    monkeypatch.setenv("RPA_LLM_PROVIDER", " Anthropic ")
-    assert isinstance(create_llm_client(), AnthropicClient)
+def test_env_overrides_defaults(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OLLAMA_HOST", "http://ollama.lan:11434/")
+    monkeypatch.setenv("RPA_LLM_MODEL", "qwen3:8b")
+    monkeypatch.setenv("RPA_LLM_NUM_CTX", "8192")
+    client = create_llm_client()
+    assert (client.model, client.host, client.num_ctx) == ("qwen3:8b", "http://ollama.lan:11434", 8192)
+    # O argumento explícito vence o ambiente.
+    assert create_llm_client(model="llama3.1:8b").model == "llama3.1:8b"
 
 
-def test_anthropic_requires_api_key(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
-        create_llm_client("anthropic")
+def test_env_file_is_read(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("OLLAMA_HOST=http://gpu-box:11434\nRPA_LLM_MODEL=qwen3:32b\n", encoding="utf-8")
+    s = Settings(_env_file=env)
+    assert (s.ollama_host, s.llm_model) == ("http://gpu-box:11434", "qwen3:32b")
 
 
-def test_anthropic_default_and_custom_model(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
-    assert AnthropicClient().model == "claude-sonnet-5-5"
-    assert create_llm_client("anthropic", model="claude-opus-5-5").model == "claude-opus-5-5"
+def test_settings_are_cached_until_cleared(monkeypatch: pytest.MonkeyPatch):
+    assert get_settings() is get_settings()
+    monkeypatch.setenv("RPA_LLM_MODEL", "outro")
+    assert get_settings().llm_model == "qwen3:14b"
+    get_settings.cache_clear()
+    assert get_settings().llm_model == "outro"
 
 
-def test_anthropic_complete_json_sends_schema_and_returns_text(monkeypatch: pytest.MonkeyPatch):
-    client, messages = _client(monkeypatch)
-    out = client.complete_json("sys", "user text", ChunkExtraction.model_json_schema())
+def test_complete_json_sends_schema_and_returns_content(monkeypatch: pytest.MonkeyPatch):
+    sent = {}
+
+    def fake_urlopen(req, timeout):
+        sent["url"], sent["timeout"] = req.full_url, timeout
+        sent["payload"] = json.loads(req.data)
+        return FakeResponse(json.dumps({"message": {"content": '{"values": []}'}}).encode())
+
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", fake_urlopen)
+    schema = ChunkExtraction.model_json_schema()
+    out = OllamaClient(host="http://h:1").complete_json("sys", "user", schema)
 
     assert out == '{"values": []}'
-    kw = messages.kwargs
-    assert kw["model"] == "claude-sonnet-5-5"
-    assert kw["system"] == "sys"
-    assert kw["messages"] == [{"role": "user", "content": "user text"}]
-    fmt = kw["output_config"]["format"]
-    assert fmt["type"] == "json_schema"
-    # transform_schema deixa o schema no formato estrito que a API exige.
-    assert fmt["schema"]["additionalProperties"] is False
-    assert kw["fallbacks"] == "default"
+    assert sent["url"] == "http://h:1/api/chat"
+    p = sent["payload"]
+    assert p["format"] == schema and p["stream"] is False and p["think"] is False
+    assert p["options"] == {"temperature": 0, "num_ctx": 16384}
+    assert p["messages"] == [{"role": "system", "content": "sys"}, {"role": "user", "content": "user"}]
 
 
-@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
-def test_anthropic_incomplete_answers_raise(monkeypatch: pytest.MonkeyPatch, stop_reason: str):
-    client, _ = _client(monkeypatch, stop_reason=stop_reason)
-    with pytest.raises(LLMError):
-        client.complete_json("sys", "user", ChunkExtraction.model_json_schema())
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (urllib.error.URLError(ConnectionRefusedError("recusado")), LLMConnectionError),
+        (urllib.error.URLError(TimeoutError()), LLMTimeoutError),
+        (TimeoutError(), LLMTimeoutError),
+        (urllib.error.HTTPError("http://h/api/chat", 404, "nf", {}, io.BytesIO(b"model not found")), LLMError),
+    ],
+)
+def test_transport_errors_are_mapped(monkeypatch: pytest.MonkeyPatch, error: Exception, expected: type):
+    def fake_urlopen(req, timeout):
+        raise error
 
-
-def test_empty_model_env_falls_back_to_default(monkeypatch: pytest.MonkeyPatch):
-    # O docker-compose passa RPA_LLM_MODEL="" quando a variável não foi definida.
-    monkeypatch.setenv("RPA_LLM_MODEL", "")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
-    assert create_llm_client("local").model == "qwen3:14b"
-    assert create_llm_client("anthropic").model == "claude-sonnet-5-5"
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(expected):
+        OllamaClient().complete_json("sys", "user", {})

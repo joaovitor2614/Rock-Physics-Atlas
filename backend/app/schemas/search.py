@@ -50,5 +50,4 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     chunks: int
     documents: list[str]
-    llm_provider: str
     llm_model: str

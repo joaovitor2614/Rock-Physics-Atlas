@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.chunk import ChunkManager
-from app.extraction.llm import LLMError
+from app.core.config import get_settings
 from app.main import create_app
 
 # Vocabulário de brinquedo: token id -> palavra. O encoder falso dá a cada texto
@@ -52,7 +52,6 @@ CHUNKS = {
 
 
 class FakeLLM:
-    provider = "fake"
     model = "fake-1"
 
     def complete_json(self, system: str, user: str, schema: dict) -> str:
@@ -98,7 +97,7 @@ def test_health(client: TestClient):
     body = client.get("/api/health").json()
     assert body == {
         "status": "ok", "chunks": 4, "documents": ["docA", "docB"],
-        "llm_provider": "fake", "llm_model": "fake-1",
+        "llm_model": "fake-1",
     }
 
 
@@ -134,39 +133,14 @@ def test_data_dir_comes_from_env(data_root: Path, monkeypatch: pytest.MonkeyPatc
     assert len(ChunkManager.load()) == 4
 
 
-# --- escolha do componente generativo no boot ----------------------------------
+# --- componente generativo no boot ---------------------------------------------
 
-def test_boot_fails_with_anthropic_provider_and_no_key(data_root: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("RPA_LLM_PROVIDER", "anthropic")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
-    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
-        with TestClient(app):
-            pass
-
-
-def test_boot_with_anthropic_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("RPA_LLM_PROVIDER", "anthropic")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-teste")
-    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
+def test_boot_uses_model_from_env_without_calling_ollama(data_root: Path, monkeypatch: pytest.MonkeyPatch):
+    # Nenhum Ollama escuta nesse host: o boot só cria o cliente, não conecta.
+    monkeypatch.setenv("OLLAMA_HOST", "http://127.0.0.1:9")
+    monkeypatch.setenv("RPA_LLM_MODEL", "qwen3:8b")
+    get_settings.cache_clear()
     app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
     with TestClient(app) as c:
-        body = c.get("/api/health").json()
-    assert (body["llm_provider"], body["llm_model"]) == ("anthropic", "claude-sonnet-5-5")
-
-
-def test_boot_defaults_to_local_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("RPA_LLM_PROVIDER", raising=False)
-    monkeypatch.delenv("RPA_LLM_MODEL", raising=False)
-    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
-    with TestClient(app) as c:
-        body = c.get("/api/health").json()
-    assert (body["llm_provider"], body["llm_model"]) == ("local", "qwen3:14b")
-
-
-def test_boot_fails_with_unknown_provider(data_root: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("RPA_LLM_PROVIDER", "openai")
-    app = create_app(chunks=ChunkManager.load(data_root), encoder=FakeEncoder())
-    with pytest.raises(LLMError, match="inválido"):
-        with TestClient(app):
-            pass
+        assert c.get("/api/health").json()["llm_model"] == "qwen3:8b"
+        assert c.app.state.llm.host == "http://127.0.0.1:9"

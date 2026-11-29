@@ -13,7 +13,6 @@ from test_ingestion import FakeEmbedder, _write_pdf
 
 
 class FakeLLM:
-    provider = "fake"
     model = "fake-1"
 
     def complete_json(self, system: str, user: str, schema: dict) -> str:

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import ToastHost from '@/components/ToastHost.vue'
-import ExplorerView from '@/views/ExplorerView.vue'
+import ChatView from '@/views/ChatView.vue'
 </script>
 
 <template>
   <div class="shell">
     <main class="main">
-      <ExplorerView />
+      <ChatView />
     </main>
     <ToastHost />
   </div>
@@ -16,7 +16,7 @@ import ExplorerView from '@/views/ExplorerView.vue'
 .shell {
   display: flex;
   height: 100%;
-  min-width: 1180px;
+  min-width: 960px;
 }
 .main {
   flex: 1;

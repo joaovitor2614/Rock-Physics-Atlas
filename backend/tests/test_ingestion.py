@@ -14,6 +14,7 @@ import pytest
 from langchain_core.documents import Document
 
 from app.core.chunk import ChunkManager
+from app.core.exceptions.ingestion.exceptions import DocumentNotFoundError
 from app.ingestion import chunk as chunk_mod
 from app.ingestion import embed, pipeline
 from app.ingestion.chunk import (
@@ -305,9 +306,9 @@ def test_chunks_roundtrip_through_jsonl(tmp_path: Path):
 
 
 def test_missing_documents_raise(tmp_path: Path, pdf_root: Path):
-    with pytest.raises(pipeline.DocumentNotFoundError, match="nenhum documento"):
+    with pytest.raises(DocumentNotFoundError, match="nenhum documento"):
         pipeline.chunk_documents(tmp_path / "vazio")
-    with pytest.raises(pipeline.DocumentNotFoundError, match="nao-existe"):
+    with pytest.raises(DocumentNotFoundError, match="nao-existe"):
         pipeline.chunk_documents(pdf_root, doc_ids=["paper", "nao-existe"])
-    with pytest.raises(pipeline.DocumentNotFoundError):
+    with pytest.raises(DocumentNotFoundError):
         pipeline.embed_documents(FakeEmbedder(), pdf_root)  # ainda sem parsed/

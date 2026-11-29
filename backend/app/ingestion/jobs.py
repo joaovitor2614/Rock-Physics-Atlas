@@ -16,18 +16,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
+from app.core.exceptions.ingestion.exceptions import IngestionBusyError
 from app.ingestion.pipeline import DocumentReport, OnDocument
 
 log = logging.getLogger(__name__)
 
 JobKind = Literal["ingestion", "embedding"]
 JobStatus = Literal["pending", "running", "succeeded", "failed"]
-
-
-class IngestionBusyError(RuntimeError):
-    def __init__(self, owner: str) -> None:
-        super().__init__(f"já existe uma ingestão em andamento ({owner})")
-        self.owner = owner
 
 
 def _now() -> datetime:

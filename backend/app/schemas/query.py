@@ -47,6 +47,5 @@ class QueryResponse(BaseModel):
     )
     warnings: list[str]
     hits: list[ChunkHit] = Field(description="Chunks enviados como contexto; o rank é o [n] da resposta")
-    provider: str
     model: str
     timings: Timings

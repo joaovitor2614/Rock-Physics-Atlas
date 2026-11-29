@@ -29,6 +29,5 @@ COPY scripts ./scripts
 
 EXPOSE 8000
 
-# O provedor do LLM vem de --llm-provider (o compose passa a flag) ou de
-# RPA_LLM_PROVIDER. Com anthropic e sem ANTHROPIC_API_KEY o boot falha.
+# O LLM é o Ollama em OLLAMA_HOST (ver docker-compose.yml e app/core/config.py).
 CMD ["python", "backend/run.py", "--host", "0.0.0.0", "--port", "8000"]

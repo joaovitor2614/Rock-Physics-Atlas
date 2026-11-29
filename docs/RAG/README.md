@@ -5,7 +5,7 @@ está implementado hoje** no código. O que está só planejado aparece marcado
 como tal, na seção [Em andamento e próximos passos](#em-andamento-e-próximos-passos).
 
 - Motivação, escopo do MVP e roadmap: [README da raiz](../../README.md).
-- Próxima feature planejada (resposta gerada, `POST /api/query`): [PRD rag-query](../prd/prd-rag-query.md).
+- Planejamento da resposta gerada (`POST /api/query`): [PRD rag-query](../prd/prd-rag-query.md).
 
 ## Documentos por etapa
 
@@ -16,8 +16,8 @@ como tal, na seção [Em andamento e próximos passos](#em-andamento-e-próximos
 | 3 | Embedding | [03-embedding.md](03-embedding.md) | `backend/app/ingestion/embed.py` |
 | 4 | Índice em memória | [04-indice.md](04-indice.md) | `backend/app/core/chunk.py` |
 | 5 | Busca (recuperação) | [05-busca.md](05-busca.md) | `backend/app/retrieval/search.py`, `backend/app/routers/search.py` |
-| 6 | Componente generativo (LLM) | [06-llm.md](06-llm.md) | `backend/app/extraction/llm.py` |
-| 7 | Extração estruturada | [07-extracao.md](07-extracao.md) | `backend/app/extraction/`, `scripts/extract.py` |
+| 6 | Componente generativo (LLM) | [06-llm.md](06-llm.md) | `backend/app/extraction/llm.py`, `backend/app/core/config.py` |
+| 7 | Extração estruturada | [07-extracao.md](07-extracao.md) | `backend/app/extraction/` |
 | 8 | Pipeline e API de ingestão | [08-ingestao-api.md](08-ingestao-api.md) | `backend/app/ingestion/pipeline.py`, `jobs.py`, `backend/app/routers/ingestion.py` |
 | 9 | Operação: boot, Docker, configuração e testes | [09-operacao.md](09-operacao.md) | `backend/run.py`, `backend/app/main.py`, `docker-compose.yml` |
 
@@ -32,9 +32,10 @@ em duas metades:
    densos e esparsos gravados em disco.
 2. **Consulta (online):** a pergunta é embedada com o mesmo modelo, a busca
    híbrida ranqueia os chunks, e o resultado vai para quem consome:
-   - a API (`POST /api/search`), que devolve os chunks com proveniência;
-   - a extração com LLM (`scripts/extract.py`), que transforma chunks de tabela
-     em registros validados.
+   - `POST /api/search`, que devolve os chunks com proveniência;
+   - `POST /api/query`, que monta o contexto com os chunks, pede a resposta ao
+     LLM (Ollama) e confere citações e números contra os trechos. É o que o
+     frontend (chat) usa.
 
 ## Fluxo ponta a ponta
 
@@ -57,17 +58,16 @@ flowchart LR
         S --> API["POST /api/search<br/>chunks + scores"]
     end
 
-    subgraph GEN["Componente generativo"]
-        J --> X["scripts/extract.py<br/>chunks de tabela"]
-        X --> LLM["LLMClient<br/>Ollama ou Anthropic"]
-        LLM --> V["locate + parse_value"]
-        V --> R["data/extracted/&lt;modelo&gt;/*.jsonl"]
+    subgraph GEN["Componente generativo (POST /api/query)"]
+        S --> X["build_context<br/>trechos [1..n]"]
+        X --> LLM["LLMClient<br/>Ollama"]
+        LLM --> V["verify<br/>citações + números"]
+        V --> UI["chat do frontend"]
     end
 ```
 
-Hoje a extração lê os chunks direto do JSONL (todos os chunks de tabela), sem
-passar pela busca. Ligar busca e geração numa mesma requisição é o objetivo do
-`POST /api/query`, que ainda está em planejamento.
+A extração estruturada ([07-extracao.md](07-extracao.md)) continua no código,
+mas sem ponto de entrada desde a remoção de `scripts/extract.py`.
 
 ## Decisões principais
 
@@ -79,7 +79,7 @@ passar pela busca. Ligar busca e geração numa mesma requisição é o objetivo
 | Busca lexical | Pesos esparsos do bge-m3, não BM25 | Mesmo tokenizer e mesma passada do modelo denso; dispensa um índice BM25 separado. |
 | Fusão | Reciprocal Rank Fusion, `k = 60` | Os scores denso e esparso têm escalas diferentes; o RRF usa só a posição e não exige calibrar pesos. |
 | Armazenamento | Arquivos (`.jsonl` + `.npz`) e numpy em memória | O corpus atual tem 707 chunks; uma multiplicação matriz-vetor basta. |
-| LLM | Protocolo `LLMClient` com dois provedores: Ollama (padrão) e Anthropic | Escolha no boot, sem mudar o código de quem chama. |
+| LLM | Ollama, atrás do protocolo `LLMClient`; host e modelo por variável de ambiente | Roda local, sem custo por chamada; o protocolo deixa trocar o cliente nos testes. |
 | Confiança nos números | O código, não o LLM, garante proveniência e presença literal do número | Defesa contra valores inventados (ver [07-extracao.md](07-extracao.md)). |
 
 ## Dados em disco
@@ -124,35 +124,32 @@ existirem, precisam levar isso em conta.
 backend/app/
 ├── main.py                 create_app + lifespan (carrega LLM, chunks, bge-m3)
 ├── api/__init__.py         register_routers
-├── routers/                health.py, search.py, ingestion.py
-├── schemas/                search.py, ingestion.py, record.py (Pydantic)
+├── routers/                health.py, search.py, ingestion.py, query.py
+├── schemas/                todos os modelos Pydantic: search, ingestion, query, generation, record
 ├── core/chunk.py           ChunkManager (índice em memória) e data_dir()
+├── core/config.py          Settings: host, modelo e contexto do Ollama (env / .env)
+├── core/exceptions/        exceções por entidade: llm/, ingestion/
 ├── ingestion/              parse.py, chunk.py, embed.py, pipeline.py, jobs.py
 ├── retrieval/search.py     busca dense / sparse / hybrid
 ├── extraction/             llm.py, extract.py, locate.py
-├── generation/context.py   (em andamento) contexto para /api/query
+├── generation/             context.py, answer.py, verify.py (/api/query)
 └── validation/             (vazio) validação de unidade e faixa física
 ```
 
 ## Em andamento e próximos passos
 
-Nada abaixo funciona de ponta a ponta hoje.
-
-- **Resposta gerada (`POST /api/query`).** O plano está no
-  [PRD rag-query](../prd/prd-rag-query.md), em rascunho. Há código não commitado:
-  - `backend/app/generation/context.py`: monta o contexto numerado [1..n]
-    dentro de um orçamento de caracteres (`RPA_QUERY_CONTEXT_CHARS`, padrão 16 000);
-  - em `llm.py`, as exceções `LLMConnectionError`, `LLMTimeoutError` e
-    `LLMInvalidResponseError`, e o `num_ctx` configurável (`RPA_LLM_NUM_CTX`).
-
-  Ainda não existem o router, o prompt nem a validação das citações.
+- **Documentação do `/api/query`:** o endpoint está implementado
+  (`app/generation/` e `app/routers/query.py`), mas ainda não tem um documento
+  próprio nesta pasta; o desenho está no [PRD rag-query](../prd/prd-rag-query.md).
 - **Validação física** (unidade e faixa plausível): a pasta `backend/app/validation/`
   existe, mas está vazia.
 - **Rerank** dos candidatos: não implementado.
 - **Gold set e avaliação** (recall@k da busca, precisão e recall da extração):
   `data/gold/` está vazio.
-- **Frontend ligado à API:** o frontend Vue usa dados de exemplo
-  (`frontend/src/api/mock.ts`). O proxy `/api` do Vite já aponta para o backend.
+- **Frontend:** a interface é um chat que chama `POST /api/query`, com os
+  artigos dos hits da última resposta numa barra à direita
+  (`frontend/src/views/ChatView.vue`). Não há histórico persistido nem conversa
+  multi-turno: cada pergunta é independente.
 
 ## Divergências com o README da raiz
 
