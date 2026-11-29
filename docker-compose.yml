@@ -21,6 +21,10 @@ services:
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       RPA_LLM_MODEL: ${RPA_LLM_MODEL:-}
+      # Janela de contexto do Ollama e orçamento de contexto de /api/query
+      # (vazios = padrões 16384 tokens e 16000 caracteres).
+      RPA_LLM_NUM_CTX: ${RPA_LLM_NUM_CTX:-}
+      RPA_QUERY_CONTEXT_CHARS: ${RPA_QUERY_CONTEXT_CHARS:-}
       # Modo local: o Ollama roda na máquina, fora do container.
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
     extra_hosts:

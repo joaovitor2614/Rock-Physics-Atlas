@@ -10,7 +10,7 @@ from app.schemas.search import ChunkHit, SearchRequest, SearchResponse
 router = APIRouter(prefix="/api", tags=["search"])
 
 
-def _to_schema(rank: int, h: Hit) -> ChunkHit:
+def to_chunk_hit(rank: int, h: Hit) -> ChunkHit:
     m = h.metadata
     return ChunkHit(
         rank=rank,
@@ -51,5 +51,5 @@ async def search_chunks(req: SearchRequest, request: Request) -> SearchResponse:
         query=query,
         mode=req.mode,
         total_chunks=len(chunks),
-        hits=[_to_schema(r, h) for r, h in enumerate(hits, start=1)],
+        hits=[to_chunk_hit(r, h) for r, h in enumerate(hits, start=1)],
     )

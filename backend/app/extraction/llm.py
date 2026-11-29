@@ -11,6 +11,8 @@ Configuração por variável de ambiente:
     RPA_LLM_PROVIDER   local | anthropic (padrão local)
     RPA_LLM_MODEL      padrão qwen3:14b (local) ou claude-sonnet-5-5 (anthropic)
     OLLAMA_HOST        padrão http://localhost:11434
+    RPA_LLM_NUM_CTX    janela de contexto do Ollama, padrão 16384 (cobre o
+                       contexto de /api/query; ver app.generation.context)
     ANTHROPIC_API_KEY  obrigatória com RPA_LLM_PROVIDER=anthropic
 """
 from __future__ import annotations
@@ -23,12 +25,25 @@ from typing import Any, Protocol
 
 DEFAULT_HOST = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3:14b"
+DEFAULT_NUM_CTX = 16384
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
 PROVIDERS = ("local", "anthropic")
 
 
 class LLMError(RuntimeError):
     pass
+
+
+class LLMConnectionError(LLMError):
+    """O provedor não pôde ser alcançado (Ollama fora do ar, rede)."""
+
+
+class LLMTimeoutError(LLMError):
+    """O provedor não respondeu dentro do timeout."""
+
+
+class LLMInvalidResponseError(LLMError):
+    """O provedor respondeu, mas não com um JSON válido para o schema."""
 
 
 class LLMClient(Protocol):
@@ -46,6 +61,7 @@ class OllamaClient:
         self.model = model or (os.environ.get("RPA_LLM_MODEL") or DEFAULT_MODEL)
         self.host = (host or (os.environ.get("OLLAMA_HOST") or DEFAULT_HOST)).rstrip("/")
         self.timeout = timeout
+        self.num_ctx = int(os.environ.get("RPA_LLM_NUM_CTX") or DEFAULT_NUM_CTX)
 
     def complete_json(self, system: str, user: str, schema: dict[str, Any]) -> str:
         payload = {
@@ -59,9 +75,9 @@ class OllamaClient:
             # Modelos com raciocínio (ex.: Qwen3) ficam mais lentos e não
             # melhoram a cópia literal de células; desligado por padrão.
             "think": False,
-            # Temperatura 0: extração deve ser reproduzível. num_ctx cobre o
-            # maior chunk de tabela (~3000 caracteres) mais o prompt.
-            "options": {"temperature": 0, "num_ctx": 8192},
+            # Temperatura 0: extração e respostas reproduzíveis. num_ctx cobre
+            # o contexto de /api/query (~16 mil caracteres de chunks + prompt).
+            "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }
         req = urllib.request.Request(
             f"{self.host}/api/chat",
@@ -74,8 +90,12 @@ class OllamaClient:
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")
             raise LLMError(f"Ollama respondeu {e.code}: {detail}") from e
+        except TimeoutError as e:
+            raise LLMTimeoutError(f"Ollama não respondeu em {self.timeout:.0f}s ({self.model})") from e
         except urllib.error.URLError as e:
-            raise LLMError(
+            if isinstance(e.reason, TimeoutError):
+                raise LLMTimeoutError(f"Ollama não respondeu em {self.timeout:.0f}s ({self.model})") from e
+            raise LLMConnectionError(
                 f"Não foi possível conectar ao Ollama em {self.host}. "
                 f"Ele está rodando? (ollama serve) Detalhe: {e.reason}"
             ) from e
@@ -121,8 +141,10 @@ class AnthropicClient:
             raise LLMError(f"ANTHROPIC_API_KEY inválida: {e.message}") from e
         except anthropic.APIStatusError as e:
             raise LLMError(f"Anthropic respondeu {e.status_code}: {e.message}") from e
+        except anthropic.APITimeoutError as e:
+            raise LLMTimeoutError(f"A API da Anthropic não respondeu a tempo: {e}") from e
         except anthropic.APIConnectionError as e:
-            raise LLMError(f"Não foi possível conectar à API da Anthropic: {e}") from e
+            raise LLMConnectionError(f"Não foi possível conectar à API da Anthropic: {e}") from e
 
         if response.stop_reason == "refusal":
             raise LLMError(f"{self.model} recusou o pedido ({response.stop_details})")
