@@ -37,7 +37,7 @@ watch(
       </footer>
     </section>
 
-    <ArticlesPanel :articles="articles" />
+    <ArticlesPanel :articles="articles" :loading="loading" />
   </div>
 </template>
 

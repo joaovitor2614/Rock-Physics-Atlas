@@ -1,23 +1,6 @@
 <script lang="ts">
 /** Ícones de traço 1.6px em grade de 20px, desenhados para o app. */
-export type IconName =
-  | 'explore'
-  | 'review'
-  | 'search'
-  | 'copy'
-  | 'flag'
-  | 'check'
-  | 'alert'
-  | 'x'
-  | 'chevron-down'
-  | 'chevron-right'
-  | 'download'
-  | 'file'
-  | 'info'
-  | 'reset'
-  | 'dot'
-  | 'clock'
-  | 'table'
+import type { IconName } from '@/types/icon'
 
 export const PATHS: Record<IconName, string> = {
   // Crossplot com pontos

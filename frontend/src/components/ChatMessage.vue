@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /** Uma mensagem do chat: a pergunta do usuário ou a resposta do RAG. */
 import { computed } from 'vue'
-import type { ChatMessage } from '@/composables/useChat'
+import type { ChatMessage as Message } from '@/types/chat'
 import AppIcon from './AppIcon.vue'
 
-const props = defineProps<{ message: ChatMessage }>()
+const props = defineProps<{ message: Message }>()
 
 type Seg = { text: string; cite: boolean }
 

@@ -1,10 +1,5 @@
 import { ref } from 'vue'
-
-export interface Toast {
-  id: number
-  message: string
-  tone: 'neutral' | 'ok' | 'error'
-}
+import type { Toast } from '@/types/toast'
 
 const toasts = ref<Toast[]>([])
 let seq = 0

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /** Barra direita: artigos com hits na última resposta, com os trechos sob demanda. */
 import { ref, watch } from 'vue'
-import type { Article } from '@/composables/useChat'
+import type { Article } from '@/types/article'
 import AppIcon from './AppIcon.vue'
 import SourceSnippet from './SourceSnippet.vue'
 
-const props = defineProps<{ articles: Article[] }>()
+const props = defineProps<{ articles: Article[]; loading?: boolean }>()
 
 const open = ref<Set<string>>(new Set())
 // Uma resposta nova começa com tudo fechado.
@@ -28,7 +28,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
   <aside class="panel" aria-label="Artigos encontrados">
     <h2>Artigos <span v-if="articles.length" class="count">({{ articles.length }})</span></h2>
 
-    <p v-if="!articles.length" class="empty">Os artigos com trechos recuperados para a pergunta aparecem aqui.</p>
+    <p v-if="loading" class="empty" role="status">Buscando artigos…</p>
+    <p v-else-if="!articles.length" class="empty">Os artigos com trechos recuperados para a pergunta aparecem aqui.</p>
 
     <ul v-else class="list">
       <li v-for="a in articles" :key="a.docId" class="article" :class="{ uncited: !a.cited.length }">

@@ -1,6 +1,12 @@
 <script setup lang="ts">
-/** Caixa do prompt: Enter envia, Shift+Enter quebra a linha. */
-import { nextTick, ref } from 'vue'
+/**
+ * Caixa do prompt: Enter envia, Shift+Enter quebra a linha.
+ *
+ * Com `disabled` (requisição em andamento) nada é enviado: o botão fica
+ * desabilitado e mostra "Gerando…", e o Enter é ignorado. O textarea continua
+ * editável para adiantar a próxima pergunta.
+ */
+import { nextTick, ref, watch } from 'vue'
 import BaseButton from './BaseButton.vue'
 
 const props = defineProps<{ disabled?: boolean }>()
@@ -24,6 +30,14 @@ async function submit() {
   resize()
 }
 
+// Quando a resposta chega, o foco volta para a caixa.
+watch(
+  () => props.disabled,
+  (now, before) => {
+    if (before && !now) box.value?.focus()
+  },
+)
+
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
@@ -43,7 +57,9 @@ function onKeydown(e: KeyboardEvent) {
       @input="resize"
       @keydown="onKeydown"
     />
-    <BaseButton type="submit" variant="primary" :disabled="disabled || !text.trim()">Enviar</BaseButton>
+    <BaseButton type="submit" variant="primary" :disabled="disabled || !text.trim()" :aria-busy="disabled">
+      {{ disabled ? 'Gerando…' : 'Enviar' }}
+    </BaseButton>
   </form>
 </template>
 

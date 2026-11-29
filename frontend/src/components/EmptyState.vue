@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import AppIcon, { type IconName } from './AppIcon.vue'
+import type { IconName } from '@/types/icon'
+import AppIcon from './AppIcon.vue'
 
 withDefaults(defineProps<{ icon?: IconName; title: string; tone?: 'neutral' | 'error' }>(), {
   icon: 'info',

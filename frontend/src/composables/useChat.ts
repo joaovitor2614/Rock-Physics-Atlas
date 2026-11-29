@@ -4,25 +4,9 @@
  */
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
-import type { ChunkHit, QueryResponse } from '@/api/types'
-
-export interface ChatMessage {
-  id: number
-  role: 'user' | 'assistant'
-  text: string
-  pending?: boolean
-  error?: string
-  response?: QueryResponse
-}
-
-export interface Article {
-  docId: string
-  name: string
-  pages: number[]
-  hits: ChunkHit[]
-  /** Números [n] da resposta que citam trechos deste artigo. */
-  cited: number[]
-}
+import type { Article } from '@/types/article'
+import type { ChatMessage } from '@/types/chat'
+import type { QueryResponse } from '@/types/query'
 
 const messages = ref<ChatMessage[]>([])
 const loading = ref(false)
@@ -60,12 +44,14 @@ export function useChat() {
 
   async function send(text: string) {
     const query = text.trim()
+    // Trava antes de qualquer outra coisa: um segundo envio (clique duplo,
+    // Enter repetido) sai aqui enquanto a resposta não chega.
     if (!query || loading.value) return
+    loading.value = true
     messages.value.push({ id: ++seq, role: 'user', text: query })
     messages.value.push({ id: ++seq, role: 'assistant', text: '', pending: true })
     // O item lido de volta da lista é o proxy reativo: alterá-lo atualiza a tela.
     const msg = messages.value[messages.value.length - 1]
-    loading.value = true
     try {
       const res = await api.query(query)
       msg.response = res

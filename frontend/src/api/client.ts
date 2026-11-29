@@ -2,7 +2,7 @@
  * Acesso ao backend. Em desenvolvimento, o Vite encaminha /api para o FastAPI
  * (ver vite.config.ts: VITE_API_PROXY, padrão http://localhost:8000).
  */
-import type { QueryResponse } from './types'
+import type { QueryResponse } from '@/types/query'
 
 export class ApiError extends Error {
   constructor(
