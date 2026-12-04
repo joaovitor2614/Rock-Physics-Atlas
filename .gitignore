@@ -10,3 +10,4 @@ dist/
 .ipynb_checkpoints/
 venvdata/embeddings/*
 !data/embeddings/.gitkeep
+notes/

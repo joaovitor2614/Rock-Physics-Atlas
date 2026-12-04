@@ -1,130 +1,167 @@
 # RockPhys Atlas
 
-> Transforma artigos open-access em um banco consultável e comparável de parâmetros de física de rochas, com cada valor ligado ao trecho de origem.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Pydantic](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white)
+![Vue.js](https://img.shields.io/badge/Vue.js-3-4FC08D?logo=vuedotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-24-5FA04E?logo=nodedotjs&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-local_LLM-000000?logo=ollama&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-**Status:** ideia / pré-PoC. 
+> Questions and answers over rock physics papers, with citations to the source excerpts.
 
----
+**Status:** proof of concept.
 
-## 1. Motivação
+## What it does
 
-### O problema
+You ask a question; the system retrieves the most relevant excerpts (chunks) from the
+PDFs in the corpus and asks a local LLM to answer based on them.
 
-Quem trabalha com física de rochas e modelagem petroelástica precisa constantemente de valores como Vp, Vs, densidade, porosidade, módulos elásticos e coeficientes de modelos (Gassmann, Hertz-Mindlin, Raymer etc.). Esses números estão espalhados em tabelas de centenas de artigos, e muitas vezes um artigo apenas reaproveita um valor publicado em outro.
+## The answer is generated text, not structured data
 
-Hoje o processo é, em geral:
+The project **does not return structured records** (for example, a table of Vp, Vs,
+density and porosity). The answer is **free text written by the LLM**, with `[n]`
+markers pointing to the excerpts used.
 
-- busca manual de PDFs e leitura de tabelas;
-- planilhas pessoais, sem padronização de unidades, condições (pressão efetiva, fluido, saturação) ou fonte;
-- compilações antigas, que não acompanham a literatura recente.
+The prompt sent to the model has two parts:
 
-O resultado é que comparar valores entre artigos é lento, difícil de auditar e fácil de errar (unidade trocada, condição diferente, valor citado confundido com valor medido).
+- **System prompt:** instructs the model to answer **using only the retrieved excerpts**,
+  not its own knowledge, to cite them, to copy numbers and units exactly as written and
+  to say so when the context is insufficient.
+- **User prompt:** the numbered excerpts and the question.
 
-### Por que RAG, e por que não "mais um chatbot de PDF"
+The text is delivered inside a JSON response (`POST /api/query`):
 
-A pergunta do usuário é semântica ("arenito friável, 20–30% de porosidade, saturado com salmoura"), então recuperação semântica ajuda. Mas a resposta útil **não é um parágrafo**: é um conjunto de registros estruturados, comparáveis e rastreáveis. Um LLM genérico responde de memória, sem proveniência e com risco de números inventados.
-
-A diferença que este projeto busca:
-
-- **Dados estruturados** (schema fixo), não texto livre.
-- **Proveniência por valor**: DOI, página e trecho de origem.
-- **Medido vs. citado**: distinguir o que o artigo determinou do que ele apenas reproduz de outro trabalho.
-- **Validação física**: unidades e faixas plausíveis checadas automaticamente.
-
-### Panorama existente (pesquisa preliminar)
-
-- RAG geocientífico existe, mas é majoritariamente Q&A sobre texto: [GeoGPT-RAG](https://arxiv.org/html/2509.09686v2), pilotos de dados de poços/sísmica (EAGE), assistentes de documentação de simuladores.
-- Extração estruturada de parâmetros de artigos já foi demonstrada fora da geofísica: [LitCurate](https://arxiv.org/pdf/2608.27629) (equação de estado do manto inferior, com proveniência), [modelos constitutivos](https://arxiv.org/abs/2602.16551) (precisão ~80% com humano no loop) e [shock-physics](https://arxiv.org/abs/2604.07584) (valores lidos de figuras são o ponto fraco).
-- Não encontrei, em uma busca inicial, solução focada em física de rochas. **Isso não prova ausência**; a novidade precisa ser confirmada com busca mais profunda.
-- Ferramentas genéricas (Elicit, Consensus) extraem em tabela, mas não conhecem unidades, litologias e modelos da área.
-
-### Objetivos pessoais
-
-1. **Aprendizado técnico:** ingestão e parsing de PDFs científicos, chunking, metadados, embeddings, busca híbrida, rerank, extração estruturada e, principalmente, avaliação de qualidade (recuperação e extração).
-2. **Portfólio:** demonstração visual (gráfico clicável até a fonte) de um problema reconhecível por geofísicos.
-
----
-
-## 2. Abordagem inicial
-
-### Visão geral do fluxo
-
-```
-PDFs OA ──► parsing ──► chunks + metadados ──► índice híbrido (vetor + BM25)
-                                                      │
- consulta / filtros ──► recuperação ──► rerank ──► extração com schema (LLM)
-                                                      │
-                                   validação (unidade, faixa física)
-                                                      │
-                              registros no Postgres ──► API ──► UI (tabela + scatter + snippet)
-```
-
-### Schema de registro (rascunho)
-
-| Campo | Exemplo |
+| Field | Content |
 |---|---|
-| rocha / litologia | arenito siliciclástico |
-| propriedade | Vp |
-| valor + unidade | 3,8 km/s |
-| condições | pressão efetiva, fluido, saturação, porosidade |
-| modelo usado | Gassmann, Hertz-Mindlin... |
-| origem do valor | `medido` ou `citado` |
-| fonte | DOI, página, trecho |
+| `query` | the question |
+| `answer` | text from the LLM, with `[n]` markers |
+| `citations` | document, page, section and caption for each `[n]` |
+| `insufficient_context` | the excerpts do not fully answer the question |
+| `unverified_numbers` | numbers in the answer not found in the cited excerpts |
+| `warnings` | alerts raised by the checks |
+| `hits` | excerpts sent to the LLM as context |
+| `model`, `timings` | model used and elapsed times |
 
-### Componentes
+> **Note:** the system prompt reduces, but **does not eliminate**, the risk of the model
+> making mistakes or using its own knowledge. Check values against the cited excerpts.
 
-- **Parsing:** Docling, GROBID ou Marker (a decidir comparando em ~20 artigos). Tabelas tratadas como unidade própria.
-- **Chunking:** por seção e por tabela, mantendo a legenda como metadado.
-- **Embeddings:** modelo local (ex.: `bge-m3`), com opção de API para comparação.
-- **Busca híbrida:** vetor + BM25, porque termos exatos ("Gassmann", "Biot") importam.
-- **Filtros e rerank:** por litologia, método e ano; rerank dos candidatos antes da extração.
-- **Extração:** LLM com saída JSON validada (Pydantic), mais checagem de unidade e de faixa física.
-- **Armazenamento:** PostgreSQL + pgvector (um serviço guarda vetores e registros).
-- **Backend:** Python + FastAPI (endpoints de busca, registros e proveniência).
-- **Frontend:** Vue 3 com filtros, tabela, scatter (ex.: Vp × porosidade) e painel com o snippet citado.
-- **Infra:** Docker Compose (`frontend`, `backend`, `postgres`).
+## Architecture
 
-### Avaliação
+```mermaid
+flowchart LR
+    U[Browser] --> F
 
-- **Gold set manual** de 100–200 valores extraídos à mão de artigos do corpus.
-- Métricas: precisão e recall da extração; recall@k da recuperação; taxa de classificação correta medido/citado.
-- Resultados reportados no README final.
+    subgraph DC[Docker Compose]
+        F["frontend<br/>Vue 3 + Vite :5173"] -->|/api proxy| B["backend<br/>FastAPI :8000"]
+    end
 
-### Escopo do MVP
+    B --> D[("./data<br/>PDFs, chunks, embeddings")]
+    B --> H[("hf-cache volume<br/>bge-m3 weights")]
+    B -->|"/api/chat"| O["Ollama on the host :11434"]
+```
 
-**Dentro:**
-- 60–100 artigos open-access (EGU/Copernicus, arXiv, Zenodo) sobre rochas siliciclásticas.
-- Extração de Vp, Vs, densidade e porosidade.
-- Filtros, tabela, scatter e rastreabilidade até o trecho.
+| Component | Technology | Role |
+|---|---|---|
+| `frontend` | Vue 3, TypeScript, Vite (dev server) | chat and panel with articles and excerpts |
+| `backend` | Python 3.12, FastAPI (CPU only in Docker) | ingestion, retrieval and generation |
+| Retrieval | `bge-m3` (dense + sparse) fused with RRF | in-memory index, no database |
+| LLM | Ollama (default `qwen3:14b`) | runs **outside** Docker |
 
-**Fora (por enquanto):**
-- Valores lidos de figuras.
-- Carbonatos e outras litologias.
-- Upload de PDF próprio e sobreposição de dados de laboratório.
-- Modelagem preditiva, grafos de conhecimento e agentes.
+### Flow
 
----
+- **Ingestion:** PDF → parsing (PyMuPDF) → chunks (`data/parsed`) → embeddings (`data/embeddings`).
+- **Query:** question → hybrid search → context → LLM → citation and number checks.
 
-## 3. Limitações e riscos conhecidos
+### Endpoints
 
-- **Disponibilidade de dados:** não é certo que artigos OA tenham tabelas suficientes para um scatter denso. É o principal risco do projeto.
-- **Extração:** tabelas mal formatadas, escaneadas ou com unidades ambíguas vão gerar erros; equações e figuras estão fora do alcance do RAG de texto.
-- **Licenciamento:** usar apenas conteúdo com licença que permita processamento (ex.: CC BY 4.0 da EGU). Dados do Volve (Equinor) ficam de fora por causa da licença contestada e do requisito de registro.
-- **Novidade não confirmada:** a pesquisa inicial foi superficial.
+| Route | Purpose |
+|---|---|
+| `GET /api/health` | service status |
+| `POST /api/search` | retrieval only |
+| `POST /api/query` | retrieval + LLM answer |
+| `POST /api/ingestion` | full ingestion (background job) |
+| `POST /api/ingestion/chunking` | parsing and chunking only |
+| `POST /api/ingestion/embedding` | embeddings only (background job) |
+| `GET /api/ingestion/jobs/{job_id}` | job progress |
 
-## 4. Primeiro passo (teste de viabilidade, ~2 dias)
+## Getting started
 
-1. Baixar ~20 artigos OA candidatos.
-2. Extrair manualmente ~30 valores com proveniência.
-3. Rodar um parser e uma extração ingênua e comparar com o gold manual.
-4. Decidir: seguir com o RockPhys Atlas ou migrar para a alternativa (assistente de documentação/código para bibliotecas geofísicas open source).
+### Prerequisites
 
-## 5. Roadmap resumido
+- Docker with Docker Compose.
+- [Ollama](https://ollama.com) running locally, with the model pulled, reachable at the
+  URL set in the environment variable.
 
-1. Dados: curadoria do corpus, schema e gold set.
-2. Pipeline RAG: parsing, chunking, busca híbrida, extração validada.
-3. Backend FastAPI.
-4. Frontend Vue 3.
-5. Docker Compose.
-6. Avaliação (extração e recuperação).
+### 1. Start the model
 
+```bash
+ollama pull qwen3:14b
+ollama serve            # not needed if Ollama is already running
+```
+
+### 2. Configure the environment
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DOCKER_OLLAMA_HOST` | `http://host.docker.internal:11434` | Ollama URL as seen from the backend container |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama URL when running the backend without Docker |
+| `RPA_LLM_MODEL` | `qwen3:14b` | model name |
+| `RPA_LLM_NUM_CTX` | `16384` | context window, in tokens |
+| `RPA_QUERY_CONTEXT_CHARS` | `16000` | context budget, in characters |
+
+On Linux, Ollama must accept connections coming from the container
+(e.g. `OLLAMA_HOST=0.0.0.0 ollama serve`).
+
+### 3. Start the application
+
+```bash
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- API docs (Swagger): http://localhost:8000/docs
+
+The first boot downloads `bge-m3` (~2 GB) and may take a while.
+
+### 4. Ingest the documents
+
+Put your PDFs in `data/raw_pdfs/` and run:
+
+```bash
+curl -X POST http://localhost:8000/api/ingestion -H "Content-Type: application/json" -d "{}"
+```
+
+The response includes a `job_id`. Follow it at `GET /api/ingestion/jobs/{job_id}`.
+On PowerShell, use `curl.exe` or Swagger.
+
+## Tests
+
+Requires [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv run --extra retrieval pytest backend/tests -q
+```
+
+## Limitations
+
+- Table parsing may fail; values shown only in figures are not read.
+- The backend in Docker runs on CPU only.
+- The chat has no memory: each question is independent.
+- The structured extraction code (`backend/app/extraction/`) is not exposed by the API.
+
+## Motivation
+
+Rock physics values are scattered across many papers. The goal is to make them easier
+to look up, keeping each statement linked to its source.
+
+## Documentation
+
+Implementation details (in Portuguese) are in [`docs/RAG`](docs/RAG/README.md).

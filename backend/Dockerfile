@@ -25,7 +25,6 @@ RUN uv export --frozen --no-dev --extra retrieval --no-hashes --no-emit-project 
     && rm /tmp/req.txt /tmp/req-cpu.txt
 
 COPY backend ./backend
-COPY scripts ./scripts
 
 EXPOSE 8000
 
