@@ -1,6 +1,6 @@
 /**
  * Contrato com o backend. Espelha backend/app/schemas/query.py (QueryResponse,
- * Citation) e backend/app/schemas/search.py (ChunkHit).
+ * Citation, eventos do stream) e backend/app/schemas/search.py (ChunkHit).
  */
 
 export interface ChunkHit {
@@ -44,3 +44,14 @@ export interface QueryResponse {
   model: string
   timings: { search_ms: number; generation_ms: number }
 }
+
+/** Eventos de POST /api/query/stream. `done` e `error` encerram o stream. */
+export type StreamEvent =
+  | { type: 'context'; data: { query: string; model: string; hits: ChunkHit[]; search_ms: number } }
+  /** Pedaço novo do texto, ainda não verificado. */
+  | { type: 'delta'; data: { text: string } }
+  /** Descartar o texto recebido: vem uma nova tentativa. */
+  | { type: 'reset'; data: { reason: string } }
+  /** `answer` daqui é a versão oficial, com citações e números conferidos. */
+  | { type: 'done'; data: QueryResponse }
+  | { type: 'error'; data: { status: number; detail: string } }

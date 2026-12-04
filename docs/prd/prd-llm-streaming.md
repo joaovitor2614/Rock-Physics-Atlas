@@ -3,7 +3,7 @@
 - slug: `llm-streaming`
 - delivery_mode: `standard` (não é sensível: sem dados pessoais, sem custo novo, LLM local)
 - operator_profile: `technical`
-- feature_status: `draft`, aguardando aprovação de D1–D3
+- feature_status: `S1–S4 implementadas e verificadas (2026-12-03)`. D1–D3 aprovadas com as opções recomendadas (a)
 - Revisão: 1 (2026-12-03), base: commit `9b34881`, com alterações locais não commitadas
 - Substitui a fatia S4 de [`prd-rag-query.md`](prd-rag-query.md)
 
@@ -94,14 +94,14 @@ Ollama (NDJSON) → OllamaClient.stream_json → AnswerDecoder → generate_stre
 
 | Req ID | Requisito | Dono | Prioridade | Status |
 | --- | --- | --- | --- | --- |
-| REQ-001 | A API oferece `POST /api/query/stream` conforme o contrato acima | autor | P0 | proposto |
-| REQ-002 | O texto é entregue à medida que o LLM gera, sem escapes nem sintaxe JSON | autor | P0 | proposto |
-| REQ-003 | O resultado final tem a mesma verificação de `/api/query` | autor | P0 | proposto |
-| REQ-004 | Falhas e JSON inválido são comunicados pelo stream | autor | P0 | proposto |
-| REQ-005 | O chat mostra o texto progressivamente e os artigos assim que a busca termina | autor | P0 | proposto |
-| REQ-006 | Desconexão do cliente encerra a geração no Ollama | autor | P1 | proposto |
-| REQ-007 | O usuário pode parar a geração pelo chat | autor | P2 | proposto |
-| REQ-008 | A documentação descreve o contrato e o comportamento | autor | P1 | proposto |
+| REQ-001 | A API oferece `POST /api/query/stream` conforme o contrato acima | autor | P0 | implementado |
+| REQ-002 | O texto é entregue à medida que o LLM gera, sem escapes nem sintaxe JSON | autor | P0 | implementado |
+| REQ-003 | O resultado final tem a mesma verificação de `/api/query` | autor | P0 | implementado |
+| REQ-004 | Falhas e JSON inválido são comunicados pelo stream | autor | P0 | implementado |
+| REQ-005 | O chat mostra o texto progressivamente e os artigos assim que a busca termina | autor | P0 | implementado |
+| REQ-006 | Desconexão do cliente encerra a geração no Ollama | autor | P1 | implementado |
+| REQ-007 | O usuário pode parar a geração pelo chat | autor | P2 | implementado |
+| REQ-008 | A documentação descreve o contrato e o comportamento | autor | P1 | implementado |
 
 | AC ID | Req ID | Dado | Quando | Então | Dono | Verificação |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ Ollama (NDJSON) → OllamaClient.stream_json → AnswerDecoder → generate_stre
 
 ## Status And Receipt
 
-- `feature_status`: `draft`
+- `feature_status`: `implementado`
 - Run record: não gravado (`artifacts/runs/` não existe no repositório).
 - Não havia ledger de evidências (`docs/product/`) nem ADRs. As referências auxiliares do workflow (`product-management/*`, `common-*`) não estão disponíveis neste ambiente.
 
@@ -172,6 +172,14 @@ O último comando confere se o proxy do Vite não segura os eventos.
 
 Antes de começar: há alterações não commitadas em `README.md` e `backend/Dockerfile`. Convém commitá-las, porque S4 também edita o `README.md`.
 
+## Verificação da implementação (2026-12-03)
+
+- `pytest`: 108 passam. `npm run build` (no container do front-end): sem erros.
+- Docker com o modelo real: cinco perguntas pela API e uma pelo proxy do Vite; tempos em [06-llm.md](../RAG/06-llm.md#tempos-medidos).
+- Cancelamento (AC-009): o backend registrou a interrupção e o log do Ollama mostrou `cancel task`.
+- Interface (AC-010 a AC-012), no Edge headless: texto progressivo com os artigos antes, trechos abertos mantidos, "Parar", erro no meio do stream, conexão cortada e `reset` (os três últimos com respostas simuladas).
+- AC-010 foi verificado no Docker. O modo local, sem Docker, não foi exercitado.
+
 ## Next Workflow
 
 - `implementation-readiness` para S1, depois da aprovação de D1 e D2.
@@ -180,7 +188,7 @@ Antes de começar: há alterações não commitadas em `README.md` e `backend/Do
 
 ```json
 {"schema_version": 1, "run_id": "plan-llm-streaming-2026-12-03", "slug": "llm-streaming", "workflow": "plan-feature",
- "feature_status": "draft", "started_at": "2026-12-03", "completed_at": "2026-12-03",
+ "feature_status": "implemented", "started_at": "2026-12-03", "completed_at": "2026-12-03",
  "requirement_trace": {"brd_objectives": [], "requirements": ["REQ-001","REQ-002","REQ-003","REQ-004","REQ-005","REQ-006","REQ-007","REQ-008"],
    "acceptance_criteria": ["AC-001","AC-002","AC-003","AC-004","AC-005","AC-006","AC-007","AC-008","AC-009","AC-010","AC-011","AC-012","AC-013"], "srs": []},
  "completed_evidence": ["leitura do código de geração, API e front-end", "sondagem de streaming com schema no Ollama 0.40.19 / qwen3:14b", "99 testes passando"],

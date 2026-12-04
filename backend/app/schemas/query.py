@@ -49,3 +49,34 @@ class QueryResponse(BaseModel):
     hits: list[ChunkHit] = Field(description="Chunks enviados como contexto; o rank é o [n] da resposta")
     model: str
     timings: Timings
+
+
+# --- eventos de POST /api/query/stream (o evento `done` leva a QueryResponse) ---
+
+
+class StreamContext(BaseModel):
+    """Evento `context`: a busca terminou e a geração vai começar."""
+
+    query: str
+    model: str
+    hits: list[ChunkHit] = Field(description="Chunks enviados como contexto; o rank é o [n] da resposta")
+    search_ms: float
+
+
+class StreamDelta(BaseModel):
+    """Evento `delta`: pedaço novo do texto, ainda não verificado."""
+
+    text: str
+
+
+class StreamReset(BaseModel):
+    """Evento `reset`: descartar o texto recebido; vem uma nova tentativa."""
+
+    reason: str
+
+
+class StreamError(BaseModel):
+    """Evento `error`: a geração falhou."""
+
+    status: int = Field(description="Status HTTP equivalente ao de /api/query")
+    detail: str

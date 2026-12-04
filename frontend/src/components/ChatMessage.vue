@@ -16,6 +16,16 @@ const segments = computed<Seg[]>(() =>
     .map((s) => ({ text: s, cite: /^\[\d/.test(s) })),
 )
 
+const busy = computed(() => props.message.status === 'searching' || props.message.status === 'generating')
+
+/** Estado enquanto a resposta não termina. Muda poucas vezes: pode ser anunciado. */
+const progress = computed(() => {
+  if (props.message.status === 'searching') return 'Buscando trechos…'
+  if (props.message.status !== 'generating') return ''
+  if (props.message.retryReason && !props.message.text) return props.message.retryReason
+  return props.message.text ? 'Gerando… citações e números ainda não verificados.' : 'Gerando a resposta…'
+})
+
 const res = computed(() => props.message.response)
 const seconds = computed(() =>
   res.value ? ((res.value.timings.search_ms + res.value.timings.generation_ms) / 1000).toFixed(1).replace('.', ',') : '',
@@ -23,33 +33,44 @@ const seconds = computed(() =>
 </script>
 
 <template>
-  <article class="msg" :class="`r-${message.role}`">
+  <article class="msg" :class="`r-${message.role}`" :aria-busy="busy || undefined">
     <header class="who">{{ message.role === 'user' ? 'Você' : 'RockPhys Atlas' }}</header>
 
     <p v-if="message.role === 'user'" class="text">{{ message.text }}</p>
 
-    <p v-else-if="message.pending" class="text pending" role="status">
-      <AppIcon name="clock" :size="14" /> Buscando trechos e gerando a resposta…
-    </p>
-
-    <p v-else-if="message.error" class="text error" role="alert">
-      <AppIcon name="alert" :size="14" /> {{ message.error }}
-    </p>
-
-    <template v-else-if="res">
-      <p class="text">
+    <template v-else>
+      <p v-if="message.text" class="text">
         <template v-for="(s, i) in segments" :key="i">
           <span v-if="s.cite" class="cite">{{ s.text }}</span>
           <template v-else>{{ s.text }}</template>
         </template>
       </p>
-      <p v-if="res.insufficient_context" class="note warn">
-        <AppIcon name="info" :size="14" /> Os trechos recuperados não bastam para responder por completo.
+
+      <p v-if="busy" class="text pending" role="status">
+        <AppIcon name="clock" :size="14" /> {{ progress }}
       </p>
-      <ul v-if="res.warnings.length" class="note warn warnings">
-        <li v-for="(w, i) in res.warnings" :key="i"><AppIcon name="alert" :size="14" /> {{ w }}</li>
-      </ul>
-      <footer class="meta">{{ res.model }} · {{ seconds }} s</footer>
+
+      <p v-if="message.status === 'stopped'" class="note warn" role="status">
+        <AppIcon name="info" :size="14" />
+        {{ message.text ? 'Geração interrompida: resposta incompleta e não verificada.' : 'Geração interrompida.' }}
+      </p>
+
+      <template v-if="message.status === 'error'">
+        <p class="text error" role="alert"><AppIcon name="alert" :size="14" /> {{ message.error }}</p>
+        <p v-if="message.text" class="note warn">
+          <AppIcon name="info" :size="14" /> O texto acima está incompleto e não foi verificado.
+        </p>
+      </template>
+
+      <template v-if="res">
+        <p v-if="res.insufficient_context" class="note warn">
+          <AppIcon name="info" :size="14" /> Os trechos recuperados não bastam para responder por completo.
+        </p>
+        <ul v-if="res.warnings.length" class="note warn warnings">
+          <li v-for="(w, i) in res.warnings" :key="i"><AppIcon name="alert" :size="14" /> {{ w }}</li>
+        </ul>
+        <footer class="meta">{{ res.model }} · {{ seconds }} s</footer>
+      </template>
     </template>
   </article>
 </template>

@@ -91,3 +91,71 @@ def test_transport_errors_are_mapped(monkeypatch: pytest.MonkeyPatch, error: Exc
     monkeypatch.setattr(llm_mod.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(expected):
         OllamaClient().complete_json("sys", "user", {})
+
+
+def _ndjson(*parts: dict) -> bytes:
+    return "".join(json.dumps(p) + "\n" for p in parts).encode()
+
+
+def _part(content: str, done: bool = False) -> dict:
+    return {"message": {"content": content}, "done": done}
+
+
+def test_stream_json_sends_schema_and_yields_fragments(monkeypatch: pytest.MonkeyPatch):
+    sent = {}
+
+    def fake_urlopen(req, timeout):
+        sent["payload"] = json.loads(req.data)
+        return FakeResponse(_ndjson(_part('{"a'), _part('": 1}'), _part("", done=True)))
+
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", fake_urlopen)
+    schema = GeneratedAnswer.model_json_schema()
+
+    assert list(OllamaClient().stream_json("sys", "user", schema)) == ['{"a', '": 1}']
+    p = sent["payload"]
+    assert p["stream"] is True and p["think"] is False and p["format"] == schema
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        (_ndjson(_part("x"), {"error": "out of memory"}), LLMError),
+        (_ndjson(_part("x")), LLMConnectionError),  # acabou sem "done"
+        (_ndjson(_part("x")) + b'{"mess', LLMConnectionError),  # linha cortada
+    ],
+)
+def test_stream_json_fails_on_broken_stream(monkeypatch: pytest.MonkeyPatch, body: bytes, expected: type):
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", lambda req, timeout: FakeResponse(body))
+    stream = OllamaClient().stream_json("sys", "user", {})
+    assert next(stream) == "x"
+    with pytest.raises(expected) as e:
+        next(stream)
+    assert type(e.value) is expected
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [(TimeoutError(), LLMTimeoutError), (ConnectionResetError("reset"), LLMConnectionError)],
+)
+def test_stream_json_maps_errors_while_reading(monkeypatch: pytest.MonkeyPatch, error: Exception, expected: type):
+    class Broken(FakeResponse):
+        def __next__(self):
+            raise error
+
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", lambda req, timeout: Broken())
+    with pytest.raises(expected):
+        list(OllamaClient().stream_json("sys", "user", {}))
+
+
+def test_closing_stream_json_closes_the_connection(monkeypatch: pytest.MonkeyPatch):
+    class Closing(FakeResponse):
+        def __exit__(self, *exc):  # como o HTTPResponse real
+            self.close()
+            return False
+
+    response = Closing(_ndjson(_part("x"), _part("y"), _part("", done=True)))
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", lambda req, timeout: response)
+    stream = OllamaClient().stream_json("sys", "user", {})
+    next(stream)
+    stream.close()
+    assert response.closed

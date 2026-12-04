@@ -32,6 +32,7 @@ acrescente-o a essa tupla.
 |---|---|
 | `GET /api/health` | abaixo |
 | `POST /api/search` | [05-busca.md](05-busca.md) |
+| `POST /api/query` e `/api/query/stream` | [06-llm.md](06-llm.md#streaming-post-apiquerystream) |
 | `POST /api/ingestion`, `/chunking`, `/embedding` e `GET /api/ingestion/jobs/{id}` | [08-ingestao-api.md](08-ingestao-api.md) |
 
 A documentação interativa (Swagger) fica em `http://localhost:8000/docs`.
@@ -134,6 +135,7 @@ Todos são injetados em `create_app`.
 | `test_ingestion_api.py` | endpoints de `/api/ingestion`: background, cache, 404, 409, 422, job com falha |
 | `test_llm.py` | `Settings` (padrões, env, `.env`, cache), payload do `OllamaClient` e erros de transporte |
 | `test_query.py` | `/api/query`, montagem do contexto, citações e números não verificados |
+| `test_query_stream.py` | `/api/query/stream`, `AnswerDecoder` e cancelamento quando o cliente desconecta |
 | `test_locate.py` | `locate` |
 
-Estado verificado em 2026-12-03: **85 testes passando**.
+Estado verificado em 2026-12-03: **108 testes passando**.

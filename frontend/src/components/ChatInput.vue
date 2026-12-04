@@ -2,15 +2,15 @@
 /**
  * Caixa do prompt: Enter envia, Shift+Enter quebra a linha.
  *
- * Com `disabled` (requisição em andamento) nada é enviado: o botão fica
- * desabilitado e mostra "Gerando…", e o Enter é ignorado. O textarea continua
- * editável para adiantar a próxima pergunta.
+ * Com `busy` (resposta em andamento) nada é enviado: o botão vira "Parar" e o
+ * Enter é ignorado. O textarea continua editável para adiantar a próxima
+ * pergunta.
  */
 import { nextTick, ref, watch } from 'vue'
 import BaseButton from './BaseButton.vue'
 
-const props = defineProps<{ disabled?: boolean }>()
-const emit = defineEmits<{ submit: [text: string] }>()
+const props = defineProps<{ busy?: boolean }>()
+const emit = defineEmits<{ submit: [text: string]; stop: [] }>()
 
 const text = ref('')
 const box = ref<HTMLTextAreaElement | null>(null)
@@ -23,7 +23,7 @@ function resize() {
 }
 
 async function submit() {
-  if (props.disabled || !text.value.trim()) return
+  if (props.busy || !text.value.trim()) return
   emit('submit', text.value)
   text.value = ''
   await nextTick()
@@ -32,7 +32,7 @@ async function submit() {
 
 // Quando a resposta chega, o foco volta para a caixa.
 watch(
-  () => props.disabled,
+  () => props.busy,
   (now, before) => {
     if (before && !now) box.value?.focus()
   },
@@ -57,9 +57,10 @@ function onKeydown(e: KeyboardEvent) {
       @input="resize"
       @keydown="onKeydown"
     />
-    <BaseButton type="submit" :disabled="disabled || !text.trim()" :aria-busy="disabled">
-      {{ disabled ? 'Gerando…' : 'Enviar' }}
-    </BaseButton>
+    <!-- As `key` impedem o Vue de reaproveitar o elemento: o clique em "Parar"
+         não pode virar um envio quando o botão troca de papel. -->
+    <BaseButton v-if="busy" key="stop" @click="emit('stop')">Parar</BaseButton>
+    <BaseButton v-else key="send" type="submit" :disabled="!text.trim()">Enviar</BaseButton>
   </form>
 </template>
 

@@ -1,21 +1,46 @@
 <script setup lang="ts">
 /** Chat no centro e, à direita, os artigos com hits da última resposta. */
 import { nextTick, ref, watch } from 'vue'
+import logoUrl from '../../assets/logos/testemunho-lockup.svg'
 import ArticlesPanel from '@/components/ArticlesPanel.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import ChatMessage from '@/components/ChatMessage.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import { useChat } from '@/composables/useChat'
 
-const { messages, loading, articles, send } = useChat()
+const { messages, loading, latest, articles, send, stop } = useChat()
 
 const scroller = ref<HTMLElement | null>(null)
-// Rola para o fim a cada mensagem nova e quando a resposta chega.
+// Acompanha o fim da conversa, a menos que o usuário tenha rolado para cima.
+let pinned = true
+let lastTop = 0
+
+function onScroll() {
+  const el = scroller.value
+  if (!el) return
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) pinned = true
+  else if (el.scrollTop < lastTop) pinned = false
+  lastTop = el.scrollTop
+}
+
+async function scrollToEnd(behavior: ScrollBehavior) {
+  await nextTick()
+  scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior })
+}
+
+// Uma pergunta nova sempre volta para o fim.
 watch(
-  () => [messages.value.length, loading.value],
-  async () => {
-    await nextTick()
-    scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior: 'smooth' })
+  () => messages.value.length,
+  () => {
+    pinned = true
+    scrollToEnd('smooth')
+  },
+)
+// A resposta cresce aos poucos e, no fim, ganha avisos e rodapé.
+watch(
+  () => [latest.value?.text.length, latest.value?.status],
+  () => {
+    if (pinned) scrollToEnd('auto')
   },
 )
 </script>
@@ -23,9 +48,11 @@ watch(
 <template>
   <div class="chat-view">
     <section class="chat">
-      <header class="top"><h1>RockPhys Atlas</h1></header>
+      <header class="top">
+        <h1><img class="logo" :src="logoUrl" alt="RockPhys Atlas" /></h1>
+      </header>
 
-      <div ref="scroller" class="messages">
+      <div ref="scroller" class="messages" @scroll.passive="onScroll">
         <EmptyState v-if="!messages.length" icon="search" title="Pergunte sobre o corpus">
           A resposta cita os trechos dos artigos de onde saiu, e a barra à direita mostra esses artigos.
         </EmptyState>
@@ -33,11 +60,15 @@ watch(
       </div>
 
       <footer class="composer">
-        <ChatInput :disabled="loading" @submit="send" />
+        <ChatInput :busy="loading" @submit="send" @stop="stop" />
       </footer>
     </section>
 
-    <ArticlesPanel :articles="articles" :loading="loading" />
+    <ArticlesPanel
+      :articles="articles"
+      :answer-id="latest?.id"
+      :answer-status="latest?.status"
+    />
   </div>
 </template>
 
@@ -61,8 +92,9 @@ watch(
   border-bottom: 1px solid var(--border-default);
   background: var(--bg-surface);
 }
-h1 {
-  font: var(--text-heading);
+.logo {
+  display: block;
+  height: 36px;
 }
 .messages {
   flex: 1;

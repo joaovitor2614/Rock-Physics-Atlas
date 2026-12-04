@@ -1,16 +1,25 @@
 <script setup lang="ts">
 /** Barra direita: artigos com hits na última resposta, com os trechos sob demanda. */
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Article } from '@/types/article'
+import type { AnswerStatus } from '@/types/chat'
 import AppIcon from './AppIcon.vue'
 import SourceSnippet from './SourceSnippet.vue'
 
-const props = defineProps<{ articles: Article[]; loading?: boolean }>()
+const props = defineProps<{ articles: Article[]; answerId?: number; answerStatus?: AnswerStatus }>()
+
+/** As citações só são conhecidas quando a resposta termina; até lá, não há "não citado". */
+const verdict = computed(() => {
+  if (props.answerStatus === 'done') return 'não citado na resposta'
+  if (props.answerStatus === 'generating') return 'aguardando a resposta'
+  return 'citações não conferidas'
+})
 
 const open = ref<Set<string>>(new Set())
-// Uma resposta nova começa com tudo fechado.
+// Uma resposta nova começa com tudo fechado. O fim da mesma resposta reordena
+// os artigos, mas mantém abertos os trechos que o usuário estava lendo.
 watch(
-  () => props.articles,
+  () => props.answerId,
   () => (open.value = new Set()),
 )
 
@@ -28,11 +37,16 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
   <aside class="panel" aria-label="Artigos encontrados">
     <h2>Artigos <span v-if="articles.length" class="count">({{ articles.length }})</span></h2>
 
-    <p v-if="loading" class="empty" role="status">Buscando artigos…</p>
+    <p v-if="answerStatus === 'searching'" class="empty" role="status">Buscando artigos…</p>
     <p v-else-if="!articles.length" class="empty">Os artigos com trechos recuperados para a pergunta aparecem aqui.</p>
 
     <ul v-else class="list">
-      <li v-for="a in articles" :key="a.docId" class="article" :class="{ uncited: !a.cited.length }">
+      <li
+        v-for="a in articles"
+        :key="a.docId"
+        class="article"
+        :class="{ uncited: answerStatus === 'done' && !a.cited.length }"
+      >
         <div class="name" :title="a.name"><AppIcon name="file" :size="14" />{{ a.name }}</div>
         <div class="info">
           <span v-if="a.pages.length">pág. {{ a.pages.join(', ') }}</span>
@@ -42,7 +56,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
           <template v-if="a.cited.length">
             citado <span v-for="n in a.cited" :key="n" class="cite">[{{ n }}]</span>
           </template>
-          <template v-else>não citado na resposta</template>
+          <template v-else>{{ verdict }}</template>
         </div>
         <button
           type="button"

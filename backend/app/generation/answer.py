@@ -1,11 +1,14 @@
 """Componente generativo do RAG: resposta fundamentada nos chunks recuperados.
 
-Fluxo (chamado por POST /api/query):
+Fluxo (chamado por POST /api/query e POST /api/query/stream):
 1. `build_context` numera os chunks e respeita o orçamento de caracteres;
 2. o LLM responde em JSON validado por schema (`GeneratedAnswer`): texto com
    marcadores [n], lista de citações e a flag `insufficient_context`;
 3. o código valida as citações e confere os números da resposta contra os
    trechos citados (app.generation.verify).
+
+`generate` devolve a resposta pronta. `generate_stream` entrega o texto à
+medida que é gerado e termina com o mesmo resultado verificado.
 
 A proveniência nunca vem do LLM: ele só devolve números de trecho, e o código
 traduz [n] para chunk_id, documento e página.
@@ -16,6 +19,8 @@ em inglês com mais consistência); a resposta sai no idioma da pergunta.
 from __future__ import annotations
 
 import json
+from collections.abc import Generator
+from contextlib import closing
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -23,6 +28,7 @@ from pydantic import ValidationError
 from app.core.exceptions.llm.exceptions import LLMInvalidResponseError
 from app.extraction.llm import LLMClient
 from app.generation.context import Context
+from app.generation.stream import AnswerDecoder
 from app.generation.verify import resolve_citations, unverified_numbers
 from app.retrieval.search import Hit
 from app.schemas.generation import GeneratedAnswer
@@ -58,43 +64,65 @@ class Generation:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Delta:
+    """Pedaço novo do texto da resposta, ainda não verificado."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class Reset:
+    """O texto entregue até aqui deve ser descartado: vem uma nova tentativa."""
+
+    reason: str
+
+
 def user_prompt(query: str, context: Context) -> str:
     return f"Excerpts:\n\n{context.text}\n\nQuestion: {query}"
 
 
-def _ask(query: str, context: Context, llm: LLMClient) -> GeneratedAnswer:
-    """Chama o LLM e valida o JSON, com uma nova tentativa (como na extração)."""
-    base = user_prompt(query, context)
-    schema = GeneratedAnswer.model_json_schema()
-    last_error: Exception | None = None
-    for _ in range(MAX_ATTEMPTS):
-        prompt = base
-        if last_error is not None:
-            prompt += (
-                "\n\nYour previous answer was invalid for the JSON schema: "
-                f"{last_error}. Answer again with valid JSON only."
-            )
-        text = llm.complete_json(SYSTEM_PROMPT, prompt, schema)
-        try:
-            return GeneratedAnswer.model_validate_json(text)
-        except (ValidationError, json.JSONDecodeError) as e:
-            last_error = e
-    raise LLMInvalidResponseError(
+def _prompt(query: str, context: Context, last_error: Exception | None) -> str:
+    prompt = user_prompt(query, context)
+    if last_error is not None:
+        prompt += (
+            "\n\nYour previous answer was invalid for the JSON schema: "
+            f"{last_error}. Answer again with valid JSON only."
+        )
+    return prompt
+
+
+def _invalid(llm: LLMClient, last_error: Exception | None) -> LLMInvalidResponseError:
+    return LLMInvalidResponseError(
         f"{llm.model} devolveu JSON inválido em {MAX_ATTEMPTS} tentativas: {last_error}"
     )
 
 
-def generate(query: str, context: Context, llm: LLMClient) -> Generation:
-    if not context.hits:
-        # Nada recuperado (ex.: filtros que excluem tudo): não chama o LLM.
-        return Generation(
-            answer="Nenhum trecho do corpus foi recuperado para esta pergunta.",
-            insufficient_context=True,
-            citations=[],
-            unverified_numbers=[],
-        )
+def _ask(query: str, context: Context, llm: LLMClient) -> GeneratedAnswer:
+    """Chama o LLM e valida o JSON, com uma nova tentativa (como na extração)."""
+    schema = GeneratedAnswer.model_json_schema()
+    last_error: Exception | None = None
+    for _ in range(MAX_ATTEMPTS):
+        text = llm.complete_json(SYSTEM_PROMPT, _prompt(query, context, last_error), schema)
+        try:
+            return GeneratedAnswer.model_validate_json(text)
+        except (ValidationError, json.JSONDecodeError) as e:
+            last_error = e
+    raise _invalid(llm, last_error)
 
-    out = _ask(query, context, llm)
+
+def _nothing_retrieved() -> Generation:
+    # Nada recuperado (ex.: filtros que excluem tudo): o LLM não é chamado.
+    return Generation(
+        answer="Nenhum trecho do corpus foi recuperado para esta pergunta.",
+        insufficient_context=True,
+        citations=[],
+        unverified_numbers=[],
+    )
+
+
+def _check(query: str, context: Context, out: GeneratedAnswer) -> Generation:
+    """Valida as citações e confere os números da resposta."""
     valid, warnings = resolve_citations(out.citations, out.answer, len(context.hits))
     cited = [(n, context.hits[n - 1]) for n in valid]
     unverified = unverified_numbers(out.answer, [h.text for _, h in cited], query)
@@ -111,3 +139,43 @@ def generate(query: str, context: Context, llm: LLMClient) -> Generation:
         unverified_numbers=unverified,
         warnings=warnings,
     )
+
+
+def generate(query: str, context: Context, llm: LLMClient) -> Generation:
+    if not context.hits:
+        return _nothing_retrieved()
+    return _check(query, context, _ask(query, context, llm))
+
+
+def generate_stream(
+    query: str, context: Context, llm: LLMClient
+) -> Generator[Delta | Reset | Generation, None, None]:
+    """Como `generate`, entregando `Delta`s; o último item é sempre a `Generation`.
+
+    Levanta as mesmas exceções. Fechar o gerador encerra a chamada ao LLM.
+    """
+    if not context.hits:
+        yield _nothing_retrieved()
+        return
+
+    schema = GeneratedAnswer.model_json_schema()
+    last_error: Exception | None = None
+    for _ in range(MAX_ATTEMPTS):
+        if last_error is not None:
+            yield Reset("O LLM devolveu uma resposta inválida; gerando novamente.")
+        decoder = AnswerDecoder()
+        parts: list[str] = []
+        prompt = _prompt(query, context, last_error)
+        with closing(llm.stream_json(SYSTEM_PROMPT, prompt, schema)) as fragments:
+            for fragment in fragments:
+                parts.append(fragment)
+                if text := decoder.feed(fragment):
+                    yield Delta(text)
+        try:
+            out = GeneratedAnswer.model_validate_json("".join(parts))
+        except (ValidationError, json.JSONDecodeError) as e:
+            last_error = e
+            continue
+        yield _check(query, context, out)
+        return
+    raise _invalid(llm, last_error)

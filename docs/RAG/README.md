@@ -34,7 +34,9 @@ em duas metades:
    híbrida ranqueia os chunks, e o resultado vai para quem consome:
    - `POST /api/search`, que devolve os chunks com proveniência;
    - `POST /api/query`, que monta o contexto com os chunks, pede a resposta ao
-     LLM (Ollama) e confere citações e números contra os trechos. É o que o
+     LLM (Ollama) e confere citações e números contra os trechos;
+   - `POST /api/query/stream`, a mesma resposta entregue aos poucos
+     ([streaming](06-llm.md#streaming-post-apiquerystream)). É o que o
      frontend (chat) usa.
 
 ## Fluxo ponta a ponta
@@ -127,7 +129,7 @@ backend/app/
 ├── ingestion/              parse.py, chunk.py, embed.py, pipeline.py, jobs.py
 ├── retrieval/search.py     busca dense / sparse / hybrid
 ├── extraction/             llm.py, locate.py
-└── generation/             context.py, answer.py, verify.py (/api/query)
+└── generation/             context.py, answer.py, stream.py, verify.py (/api/query)
 ```
 
 ## Em andamento e próximos passos
@@ -138,7 +140,7 @@ backend/app/
 - **Validação física** (unidade e faixa plausível): não implementada.
 - **Rerank** dos candidatos: não implementado.
 - **Gold set e avaliação** (recall@k da busca): não existem.
-- **Frontend:** a interface é um chat que chama `POST /api/query`, com os
+- **Frontend:** a interface é um chat que chama `POST /api/query/stream`, com os
   artigos dos hits da última resposta numa barra à direita
   (`frontend/src/views/ChatView.vue`). Não há histórico persistido nem conversa
   multi-turno: cada pergunta é independente.

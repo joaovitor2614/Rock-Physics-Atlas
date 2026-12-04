@@ -14,9 +14,12 @@ Erros: app.core.exceptions.llm.exceptions.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 from app.core.config import get_settings
@@ -30,6 +33,13 @@ class LLMClient(Protocol):
         """Devolve o texto da resposta, que deve ser um JSON válido para `schema`."""
         ...
 
+    def stream_json(self, system: str, user: str, schema: dict[str, Any]) -> Generator[str, None, None]:
+        """Como `complete_json`, mas entrega o texto em fragmentos, à medida que é gerado.
+
+        Fechar o gerador encerra a geração.
+        """
+        ...
+
 
 class OllamaClient:
     def __init__(self, model: str | None = None, host: str | None = None, timeout: float = 600) -> None:
@@ -40,14 +50,37 @@ class OllamaClient:
         self.timeout = timeout
 
     def complete_json(self, system: str, user: str, schema: dict[str, Any]) -> str:
-        payload = {
+        with self._chat(self._payload(system, user, schema, stream=False)) as resp:
+            body = json.loads(resp.read())
+        return body["message"]["content"]
+
+    def stream_json(self, system: str, user: str, schema: dict[str, Any]) -> Generator[str, None, None]:
+        # Com stream, o Ollama responde em NDJSON: um objeto por linha, o último
+        # com "done": true. O timeout vale para cada leitura, não para o total.
+        with self._chat(self._payload(system, user, schema, stream=True)) as resp:
+            for line in resp:
+                try:
+                    part = json.loads(line)
+                except ValueError:
+                    break  # linha cortada: a conexão caiu no meio
+                if part.get("error"):
+                    raise LLMError(f"Ollama falhou durante a geração: {part['error']}")
+                content = (part.get("message") or {}).get("content")
+                if content:
+                    yield content
+                if part.get("done"):
+                    return
+            raise LLMConnectionError(f"O Ollama encerrou a resposta antes do fim ({self.model})")
+
+    def _payload(self, system: str, user: str, schema: dict[str, Any], *, stream: bool) -> dict[str, Any]:
+        return {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
             "format": schema,
-            "stream": False,
+            "stream": stream,
             # Modelos com raciocínio (ex.: Qwen3) ficam mais lentos e não
             # melhoram a cópia literal de células; desligado por padrão.
             "think": False,
@@ -55,6 +88,10 @@ class OllamaClient:
             # o contexto de /api/query (~16 mil caracteres de chunks + prompt).
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }
+
+    @contextmanager
+    def _chat(self, payload: dict[str, Any]) -> Iterator[http.client.HTTPResponse]:
+        """POST /api/chat; traduz falhas de transporte, na abertura ou na leitura."""
         req = urllib.request.Request(
             f"{self.host}/api/chat",
             data=json.dumps(payload).encode("utf-8"),
@@ -62,7 +99,7 @@ class OllamaClient:
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = json.loads(resp.read())
+                yield resp
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")
             raise LLMError(f"Ollama respondeu {e.code}: {detail}") from e
@@ -75,7 +112,8 @@ class OllamaClient:
                 f"Não foi possível conectar ao Ollama em {self.host}. "
                 f"Ele está rodando? (ollama serve) Detalhe: {e.reason}"
             ) from e
-        return body["message"]["content"]
+        except (OSError, http.client.HTTPException) as e:
+            raise LLMConnectionError(f"A conexão com o Ollama em {self.host} caiu: {e}") from e
 
 
 def create_llm_client(model: str | None = None) -> LLMClient:

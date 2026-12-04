@@ -1,4 +1,9 @@
-# RockPhys Atlas
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/assets/logos/testemunho-lockup-dark.svg">
+    <img src="frontend/assets/logos/testemunho-lockup.svg" alt="RockPhys Atlas" height="72">
+  </picture>
+</h1>
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -49,6 +54,25 @@ The text is delivered inside a JSON response (`POST /api/query`):
 > **Note:** the system prompt reduces, but **does not eliminate**, the risk of the model
 > making mistakes or using its own knowledge. Check values against the cited excerpts.
 
+### Streaming
+
+`POST /api/query/stream` takes the same body and answers with Server-Sent Events, so the
+text shows up while the model is still writing (this is what the chat uses):
+
+| Event | Data |
+|---|---|
+| `context` | retrieved excerpts, sent before generation starts |
+| `delta` | next piece of the answer, **not yet checked** |
+| `reset` | the model returned invalid JSON: discard the text, a retry follows |
+| `done` | the same response as `POST /api/query`, with citations and checks |
+| `error` | `status` and `detail`, if generation fails |
+
+```bash
+curl -N -X POST http://localhost:8000/api/query/stream -H "Content-Type: application/json" -d '{"query":"gassmann"}'
+```
+
+Closing the connection stops the generation.
+
 ## Architecture
 
 ```mermaid
@@ -83,6 +107,7 @@ flowchart LR
 | `GET /api/health` | service status |
 | `POST /api/search` | retrieval only |
 | `POST /api/query` | retrieval + LLM answer |
+| `POST /api/query/stream` | the same, streamed (Server-Sent Events) |
 | `POST /api/ingestion` | full ingestion (background job) |
 | `POST /api/ingestion/chunking` | parsing and chunking only |
 | `POST /api/ingestion/embedding` | embeddings only (background job) |
