@@ -1,8 +1,7 @@
-"""Confere que um valor devolvido pelo LLM existe literalmente no chunk.
+"""Confere que um número devolvido pelo LLM existe literalmente no chunk.
 
-É a defesa barata contra números inventados: o LLM copia `value_raw` do texto,
-e aqui o código procura essa cópia. A conversão de unidade acontece depois,
-sobre o número já localizado, nunca antes da checagem.
+É a defesa barata contra números inventados: o LLM copia o número do texto,
+e aqui o código procura essa cópia.
 
 Tolerâncias (só de forma, nunca de dígitos):
 - vírgula ou ponto como separador decimal ("2,43" casa com "2.43");
@@ -17,8 +16,6 @@ from dataclasses import dataclass
 
 _NUMBER = re.compile(r"[-−]?\d+(?:[.,]\d+)*(?:[eE][-+]?\d+)?")
 _DASHES = "-–—"
-# Unidades em que "3,450" quase sempre é milhar (3450 m/s), e não 3,45.
-_LARGE_UNITS = re.compile(r"^\s*(m/s|m\s*s-1|m\.s-1|ft/s|kg/m3|kg/m³|kg\s*m-3)\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -80,38 +77,3 @@ def locate(value_raw: str, chunk_text: str, sample: str | None = None) -> Locati
             if key in _clean(line):
                 return Location(m.span(), "located")
     return Location(matches[0].span(), "ambiguous")
-
-
-def _to_float(token: str, unit_raw: str | None) -> float:
-    t = token.replace("−", "-")
-    if "," in t and "." in t:
-        # O último separador é o decimal: "3.450,5" ou "3,450.5".
-        if t.rfind(",") > t.rfind("."):
-            t = t.replace(".", "").replace(",", ".")
-        else:
-            t = t.replace(",", "")
-    elif "," in t:
-        integer, _, frac = t.rpartition(",")
-        is_thousands = (
-            len(frac) == 3
-            and integer.lstrip("-") not in ("", "0")
-            and unit_raw is not None
-            and bool(_LARGE_UNITS.match(unit_raw))
-        )
-        t = t.replace(",", "") if is_thousands else integer.replace(",", "") + "." + frac
-    return float(t)
-
-
-def parse_value(value_raw: str, unit_raw: str | None = None) -> tuple[float, float] | None:
-    """Converte "2,43" em (2.43, 2.43) e "0,30 – 0,45" em (0.30, 0.45).
-
-    Devolve None se não houver número, ou se houver mais de dois.
-    """
-    raw = value_raw.strip()
-    # Um traço entre dois números é separador de intervalo, não sinal de menos.
-    raw = re.sub(rf"(?<=\d)\s*[{_DASHES}]\s*(?=\d)", " | ", raw)
-    tokens = _NUMBER.findall(raw)
-    if not tokens or len(tokens) > 2:
-        return None
-    nums = [_to_float(t, unit_raw) for t in tokens]
-    return (min(nums), max(nums))

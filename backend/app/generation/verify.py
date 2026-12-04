@@ -1,7 +1,7 @@
 """Citações e números da resposta conferidos contra o contexto.
 
-Mesma defesa da extração (ver app.extraction.locate): o LLM pode citar um
-chunk que não existe ou escrever um número que não está na fonte. Aqui:
+O LLM pode citar um chunk que não existe ou escrever um número que não está
+na fonte (ver app.extraction.locate). Aqui:
 - citações fora de [1..n] são descartadas e viram aviso;
 - cada número da resposta é procurado literalmente nos chunks citados. O que
   não for encontrado vai para `unverified_numbers`; a resposta não é alterada

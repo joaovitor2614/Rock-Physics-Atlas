@@ -10,7 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions.llm.exceptions import LLMConnectionError, LLMError, LLMTimeoutError
 from app.extraction import llm as llm_mod
 from app.extraction.llm import OllamaClient, create_llm_client
-from app.schemas.record import ChunkExtraction
+from app.schemas.generation import GeneratedAnswer
 
 
 class FakeResponse(io.BytesIO):
@@ -64,7 +64,7 @@ def test_complete_json_sends_schema_and_returns_content(monkeypatch: pytest.Monk
         return FakeResponse(json.dumps({"message": {"content": '{"values": []}'}}).encode())
 
     monkeypatch.setattr(llm_mod.urllib.request, "urlopen", fake_urlopen)
-    schema = ChunkExtraction.model_json_schema()
+    schema = GeneratedAnswer.model_json_schema()
     out = OllamaClient(host="http://h:1").complete_json("sys", "user", schema)
 
     assert out == '{"values": []}'

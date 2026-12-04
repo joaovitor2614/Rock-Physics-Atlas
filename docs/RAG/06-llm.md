@@ -17,9 +17,8 @@ class LLMClient(Protocol):
 
 `complete_json` devolve o texto da resposta, que deve ser um JSON válido para o
 JSON Schema recebido. A validação com Pydantic fica com quem chama:
-
-- `app.generation.answer` usa o schema `GeneratedAnswer`, em `app/schemas/generation.py`;
-- `app.extraction.extract` usa o schema `ChunkExtraction`, em `app/schemas/record.py`.
+`app.generation.answer` usa o schema `GeneratedAnswer`, em
+`app/schemas/generation.py`.
 
 Os testes injetam LLMs falsos que seguem o mesmo protocolo.
 

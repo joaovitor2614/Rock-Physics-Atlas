@@ -51,7 +51,7 @@ class OllamaClient:
             # Modelos com raciocínio (ex.: Qwen3) ficam mais lentos e não
             # melhoram a cópia literal de células; desligado por padrão.
             "think": False,
-            # Temperatura 0: extração e respostas reproduzíveis. num_ctx cobre
+            # Temperatura 0: respostas reproduzíveis. num_ctx cobre
             # o contexto de /api/query (~16 mil caracteres de chunks + prompt).
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }

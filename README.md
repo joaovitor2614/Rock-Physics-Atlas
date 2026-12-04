@@ -155,7 +155,6 @@ uv run --extra retrieval pytest backend/tests -q
 - Table parsing may fail; values shown only in figures are not read.
 - The backend in Docker runs on CPU only.
 - The chat has no memory: each question is independent.
-- The structured extraction code (`backend/app/extraction/`) is not exposed by the API.
 
 ## Motivation
 

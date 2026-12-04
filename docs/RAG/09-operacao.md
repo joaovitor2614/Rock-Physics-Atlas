@@ -80,7 +80,7 @@ Também dá para definir as variáveis em um `.env` na raiz: copie o
 
 Volumes do backend:
 
-- `./data:/app/data`: PDFs, chunks, embeddings e extrações, os mesmos dentro e
+- `./data:/app/data`: PDFs, chunks e embeddings, os mesmos dentro e
   fora do container. Para ingerir um PDF novo, coloque-o em `data/raw_pdfs/`.
 - `hf-cache:/cache/huggingface`: pesos do bge-m3, baixados só no primeiro boot.
 
@@ -134,6 +134,6 @@ Todos são injetados em `create_app`.
 | `test_ingestion_api.py` | endpoints de `/api/ingestion`: background, cache, 404, 409, 422, job com falha |
 | `test_llm.py` | `Settings` (padrões, env, `.env`, cache), payload do `OllamaClient` e erros de transporte |
 | `test_query.py` | `/api/query`, montagem do contexto, citações e números não verificados |
-| `test_extraction.py` | `locate`, `parse_value`, `extract_chunk` (proveniência e nova tentativa) |
+| `test_locate.py` | `locate` |
 
-Estado verificado em 2026-11-29: **99 testes passando**.
+Estado verificado em 2026-12-03: **85 testes passando**.

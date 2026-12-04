@@ -1,5 +1,4 @@
 
-!data/raw_pdfs/.gitkeep
 data/parsed/*
 !data/parsed/.gitkeep
 __pycache__/
@@ -8,6 +7,7 @@ __pycache__/
 node_modules/
 dist/
 .ipynb_checkpoints/
-venvdata/embeddings/*
+venv/
+data/embeddings/*
 !data/embeddings/.gitkeep
 notes/

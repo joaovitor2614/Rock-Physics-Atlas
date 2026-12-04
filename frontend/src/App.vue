@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import ToastHost from '@/components/ToastHost.vue'
 import ChatView from '@/views/ChatView.vue'
 </script>
 
@@ -8,7 +7,6 @@ import ChatView from '@/views/ChatView.vue'
     <main class="main">
       <ChatView />
     </main>
-    <ToastHost />
   </div>
 </template>
 

@@ -57,7 +57,7 @@ function onKeydown(e: KeyboardEvent) {
       @input="resize"
       @keydown="onKeydown"
     />
-    <BaseButton type="submit" variant="primary" :disabled="disabled || !text.trim()" :aria-busy="disabled">
+    <BaseButton type="submit" :disabled="disabled || !text.trim()" :aria-busy="disabled">
       {{ disabled ? 'Gerando…' : 'Enviar' }}
     </BaseButton>
   </form>

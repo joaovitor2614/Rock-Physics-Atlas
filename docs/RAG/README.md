@@ -17,7 +17,7 @@ como tal, na seção [Em andamento e próximos passos](#em-andamento-e-próximos
 | 4 | Índice em memória | [04-indice.md](04-indice.md) | `backend/app/core/chunk.py` |
 | 5 | Busca (recuperação) | [05-busca.md](05-busca.md) | `backend/app/retrieval/search.py`, `backend/app/routers/search.py` |
 | 6 | Componente generativo (LLM) | [06-llm.md](06-llm.md) | `backend/app/extraction/llm.py`, `backend/app/core/config.py` |
-| 7 | Extração estruturada | [07-extracao.md](07-extracao.md) | `backend/app/extraction/` |
+| 7 | Conferência literal de números | [07-locate.md](07-locate.md) | `backend/app/extraction/locate.py` |
 | 8 | Pipeline e API de ingestão | [08-ingestao-api.md](08-ingestao-api.md) | `backend/app/ingestion/pipeline.py`, `jobs.py`, `backend/app/routers/ingestion.py` |
 | 9 | Operação: boot, Docker, configuração e testes | [09-operacao.md](09-operacao.md) | `backend/run.py`, `backend/app/main.py`, `docker-compose.yml` |
 
@@ -66,9 +66,6 @@ flowchart LR
     end
 ```
 
-A extração estruturada ([07-extracao.md](07-extracao.md)) continua no código,
-mas sem ponto de entrada desde a remoção de `scripts/extract.py`.
-
 ## Decisões principais
 
 | Decisão | Escolha atual | Por quê |
@@ -80,7 +77,7 @@ mas sem ponto de entrada desde a remoção de `scripts/extract.py`.
 | Fusão | Reciprocal Rank Fusion, `k = 60` | Os scores denso e esparso têm escalas diferentes; o RRF usa só a posição e não exige calibrar pesos. |
 | Armazenamento | Arquivos (`.jsonl` + `.npz`) e numpy em memória | O corpus atual tem 707 chunks; uma multiplicação matriz-vetor basta. |
 | LLM | Ollama, atrás do protocolo `LLMClient`; host e modelo por variável de ambiente | Roda local, sem custo por chamada; o protocolo deixa trocar o cliente nos testes. |
-| Confiança nos números | O código, não o LLM, garante proveniência e presença literal do número | Defesa contra valores inventados (ver [07-extracao.md](07-extracao.md)). |
+| Confiança nos números | O código, não o LLM, garante proveniência e presença literal do número | Defesa contra valores inventados (ver [07-locate.md](07-locate.md)). |
 
 ## Dados em disco
 
@@ -91,9 +88,7 @@ Tudo fica em `<data>`, que é `data/` na raiz do repositório ou o caminho de
 data/
 ├── raw_pdfs/<doc>.pdf          entrada da ingestão
 ├── parsed/<doc>.jsonl          um chunk por linha: {"text": ..., "metadata": {...}}
-├── embeddings/<doc>.npz        vetores bge-m3, na mesma ordem do .jsonl
-├── extracted/<modelo>/<doc>.jsonl   registros da extração (um Record por linha)
-└── gold/                       reservado para o gold set (ainda vazio)
+└── embeddings/<doc>.npz        vetores bge-m3, na mesma ordem do .jsonl
 ```
 
 O `doc_id` de um documento é o nome do PDF sem extensão. Ele liga os três
@@ -125,15 +120,14 @@ backend/app/
 ├── main.py                 create_app + lifespan (carrega LLM, chunks, bge-m3)
 ├── api/__init__.py         register_routers
 ├── routers/                health.py, search.py, ingestion.py, query.py
-├── schemas/                todos os modelos Pydantic: search, ingestion, query, generation, record
+├── schemas/                todos os modelos Pydantic: search, ingestion, query, generation
 ├── core/chunk.py           ChunkManager (índice em memória) e data_dir()
 ├── core/config.py          Settings: host, modelo e contexto do Ollama (env / .env)
 ├── core/exceptions/        exceções por entidade: llm/, ingestion/
 ├── ingestion/              parse.py, chunk.py, embed.py, pipeline.py, jobs.py
 ├── retrieval/search.py     busca dense / sparse / hybrid
-├── extraction/             llm.py, extract.py, locate.py
-├── generation/             context.py, answer.py, verify.py (/api/query)
-└── validation/             (vazio) validação de unidade e faixa física
+├── extraction/             llm.py, locate.py
+└── generation/             context.py, answer.py, verify.py (/api/query)
 ```
 
 ## Em andamento e próximos passos
@@ -141,11 +135,9 @@ backend/app/
 - **Documentação do `/api/query`:** o endpoint está implementado
   (`app/generation/` e `app/routers/query.py`), mas ainda não tem um documento
   próprio nesta pasta; o desenho está no [PRD rag-query](../prd/prd-rag-query.md).
-- **Validação física** (unidade e faixa plausível): a pasta `backend/app/validation/`
-  existe, mas está vazia.
+- **Validação física** (unidade e faixa plausível): não implementada.
 - **Rerank** dos candidatos: não implementado.
-- **Gold set e avaliação** (recall@k da busca, precisão e recall da extração):
-  `data/gold/` está vazio.
+- **Gold set e avaliação** (recall@k da busca): não existem.
 - **Frontend:** a interface é um chat que chama `POST /api/query`, com os
   artigos dos hits da última resposta numa barra à direita
   (`frontend/src/views/ChatView.vue`). Não há histórico persistido nem conversa
@@ -158,7 +150,7 @@ O README descreve a abordagem *inicial*. Onde o código seguiu outro caminho:
 | README | Implementado |
 |---|---|
 | Parsing com Docling, GROBID ou Marker | PyMuPDF via LangChain |
-| Busca híbrida vetor + BM25 | Vetor denso + pesos esparsos do bge-m3. O pacote `rank-bm25` está no extra `retrieval` do `pyproject.toml`, mas nenhum código o usa. |
+| Busca híbrida vetor + BM25 | Vetor denso + pesos esparsos do bge-m3. |
 | Rerank antes da extração | Não existe |
 | PostgreSQL + pgvector | Arquivos em `data/` e numpy em memória |
 | Docker Compose com `frontend`, `backend`, `postgres` | Só `backend` e `frontend` |

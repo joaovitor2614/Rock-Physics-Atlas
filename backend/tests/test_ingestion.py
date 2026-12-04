@@ -218,6 +218,10 @@ def test_chunk_pages_splits_large_tables_into_numbered_chunks():
 
 # --- embed.py: gravação e leitura ------------------------------------------------
 
+def _load(path: Path) -> dict:
+    with np.load(path) as data:
+        return {k: data[k] for k in data.files}
+
 def _chunks() -> list[Document]:
     return chunk_pages([_page("3. Results\nGassmann fluid substitution.\n| rock | vp |\n|---|---|\n| sandstone | 3.8 |")])
 
@@ -227,14 +231,13 @@ def test_embed_chunks_roundtrip(tmp_path: Path):
     out = tmp_path / "emb" / "doc.npz"
     embed.embed_chunks(chunks, FakeEmbedder(), out)
 
-    loaded = embed.load_embeddings(out)
-    assert loaded["chunk_ids"] == [c.metadata["chunk_id"] for c in chunks]
+    loaded = _load(out)
+    assert loaded["chunk_ids"].tolist() == [c.metadata["chunk_id"] for c in chunks]
     assert loaded["dense"].shape == (len(chunks), 1024)
-    assert loaded["model"] == embed.MODEL_NAME
+    assert str(loaded["model"]) == embed.MODEL_NAME
     expected = FakeEmbedder().encode([embed.embedding_text(c) for c in chunks])
-    first = dict(zip(expected["sparse_tokens"][: expected["sparse_indptr"][1]].tolist(),
-                     expected["sparse_weights"][: expected["sparse_indptr"][1]].tolist()))
-    assert loaded["sparse"][0] == pytest.approx(first)
+    for key in ("sparse_indptr", "sparse_tokens", "sparse_weights"):
+        assert loaded[key].tolist() == pytest.approx(expected[key].tolist())
     fp = embed.fingerprint([embed.embedding_text(c) for c in chunks])
     assert embed.is_up_to_date(out, fp)
 
@@ -244,8 +247,9 @@ def test_embed_chunks_with_no_chunks_does_not_call_the_model(tmp_path: Path):
     out = tmp_path / "empty.npz"
     embed.embed_chunks([], embedder, out)
     assert embedder.calls == 0
-    loaded = embed.load_embeddings(out)
-    assert loaded["chunk_ids"] == [] and loaded["dense"].shape == (0, 1024) and loaded["sparse"] == []
+    loaded = _load(out)
+    assert loaded["chunk_ids"].size == 0 and loaded["dense"].shape == (0, 1024)
+    assert loaded["sparse_indptr"].tolist() == [0] and loaded["sparse_tokens"].size == 0
 
 
 # --- app.ingestion.pipeline -------------------------------------------------------

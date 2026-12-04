@@ -21,7 +21,6 @@ import hashlib
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 from langchain_core.documents import Document
@@ -128,19 +127,3 @@ def embed_chunks(chunks: Sequence[Document], embedder: Embedder, out_path: Path)
         fingerprint=np.asarray(fingerprint(texts)),
         **arrays,
     )
-
-
-def load_embeddings(path: Path) -> dict[str, Any]:
-    """Lê um .npz; `sparse` vira lista de dicts {token_id: peso} por chunk."""
-    with np.load(path) as data:
-        indptr, toks, ws = data["sparse_indptr"], data["sparse_tokens"], data["sparse_weights"]
-        sparse = [
-            dict(zip(toks[a:b].tolist(), ws[a:b].tolist()))
-            for a, b in zip(indptr[:-1], indptr[1:])
-        ]
-        return {
-            "chunk_ids": data["chunk_ids"].tolist(),
-            "dense": data["dense"],
-            "sparse": sparse,
-            "model": str(data["model"]),
-        }

@@ -72,9 +72,7 @@ O texto completo do chunk continua no JSONL. O que vai para o modelo é:
 
 Um documento sem chunks gera um `.npz` válido e vazio, sem chamar o modelo.
 
-`load_embeddings(path)` lê o arquivo de volta e converte a parte esparsa em uma
-lista de dicionários `{token_id: peso}` por chunk. Ela é usada nos testes. O
-[índice](04-indice.md) lê o `.npz` direto, em formato vetorizado.
+O [índice](04-indice.md) lê o `.npz` direto, em formato vetorizado.
 
 ## Cache por fingerprint
 
